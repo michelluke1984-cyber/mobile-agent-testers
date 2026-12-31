@@ -31,10 +31,11 @@ case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the A
 adb install -r -g app.apk || adb install -r app.apk
 # ci/robot-60min: the app never follows the phone's language (lib/src/languages.dart: English until the
 # player picks one), so an Arabic phone still opens in English. Seed the stored choice for an Arabic
-# persona, so what gets mapped is the Arabic interface rather than a second English run.
+# persona as the app's own uid (run-as, so the app can read it), then read it back to prove it.
 case "${LOCALE:-}" in
   ar*) adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
-       adb shell "mkdir -p /data/data/$APP_ID/files && printf %s ar > /data/data/$APP_ID/files/language.txt" ;;
+       adb shell run-as "$APP_ID" sh -c "mkdir -p files; printf %s ar > files/language.txt" 2>&1 | head -2
+       echo "seeded language: $(adb shell run-as "$APP_ID" cat files/language.txt 2>/dev/null | tr -d '\r')" ;;
 esac
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
 [ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
