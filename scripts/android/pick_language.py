@@ -102,9 +102,6 @@ def main():
     if not items:
         shot("results/00-language-check.png")
         print("PICKER_FAILED the picker did not list Arabic")
-        if len(sys.argv) > 2 and sys.argv[2] == "seed":
-            print("falling back to the stored language file")
-            return seed(PKG)
         print("labels after the tap: %r" % [label(n)[:30] for n in ns if label(n)][:40])
         return 1
     print("picker items: %r" % [(n.get("text"), n.get("content-desc"), n.get("bounds")) for n in items])
@@ -122,6 +119,20 @@ def main():
         print(" | ".join(strings[:40])[:1500])
         return 1
     print("PICKER_OK the app reads Arabic; screenshot at results/00-language-check.png")
+    # the choice has to survive a restart: force-stop, open again, look for Arabic
+    adb("shell", "am", "force-stop", PKG)
+    time.sleep(2)
+    adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
+    time.sleep(10)
+    xml = dump()
+    ns = nodes(xml)
+    again = [label(n) for n in ns if label(n) and ARABIC.search(label(n))]
+    shot("results/00-language-restart.png")
+    print("restart check: %d arabic strings, first: %r" % (len(again), again[:6]))
+    if len(again) < 3:
+        print("PICKER_FAILED the choice did not survive a restart")
+        return 1
+    print("RESTART_OK the app opens in Arabic")
     adb("shell", "am", "force-stop", PKG)
     return 0
 
