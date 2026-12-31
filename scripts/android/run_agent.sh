@@ -83,8 +83,11 @@ fi
 adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
 # The state the app needs before it opens, from fixtures/ (docs/fixtures.md). A file that is not valid stops here
 python3 scripts/fixtures.py state --app-id "$APP_ID" --platform android || exit 1
+adb logcat -c
 adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-adb logcat -c; sleep 5
+# A screenshot taken before the first real frame looks like a blank app. Wait for the tree to grow past the bare
+# shell (eight tabs, 18 nodes) or 30 s, keep that first frame, and say which of the two it was.
+python3 scripts/android/first_frame.py "$APP_ID" "$PERSONA" || true
 [ -n "${REPLAY_TRACES:-}" ] || python3 scripts/fixtures.py start --app-id "$APP_ID" --platform android
 # map=changes: what changed since the kept map of this app, with no model. The robot maps the app
 # (scripts/android/crawl.py), scripts/map_diff.py compares it with traces/<app>/map.json, then the
