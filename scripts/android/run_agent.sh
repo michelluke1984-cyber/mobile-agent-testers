@@ -30,16 +30,10 @@ export APP_ID
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
 adb install -r -g app.apk || adb install -r app.apk
 # ci/robot-60min: the app never follows the phone's language (lib/src/languages.dart: English until the
-# player picks one), so an Arabic phone still opens in English. Seed the stored choice for an Arabic
-# persona as the app's own uid (run-as, so the app can read it), then read it back to prove it.
+# player picks one), so an Arabic phone still opens in English. Picking it in the app's own picker is the
+# path a person takes, so the harness takes it too, and stops the job if the app is still English after.
 case "${LOCALE:-}" in
-  ar*) adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
-       # ci/robot-60min: a release APK is not debuggable, so run-as refuses it. adb root is
-       # available on these images: write the file as root and hand it back to the app's uid.
-       AUID=$(adb shell stat -c %u "/data/data/$APP_ID" 2>/dev/null | tr -d '\r')
-       adb shell "mkdir -p /data/data/$APP_ID/files; printf %s ar > /data/data/$APP_ID/files/language.txt" 2>&1 | head -2
-       if [ -n "$AUID" ]; then adb shell "chown -R $AUID:$AUID /data/data/$APP_ID/files; chmod 700 /data/data/$APP_ID/files; chmod 600 /data/data/$APP_ID/files/language.txt"; fi
-       echo "seeded language: $(adb shell cat "/data/data/$APP_ID/files/language.txt" 2>/dev/null | tr -d '\r') (uid ${AUID:-?})" ;;
+  ar*) python3 scripts/android/pick_language.py "$APP_ID" || { echo "::error::the language picker did not switch the app to Arabic"; exit 1; } ;;
 esac
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
 [ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
