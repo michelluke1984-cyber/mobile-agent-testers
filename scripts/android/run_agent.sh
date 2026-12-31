@@ -34,8 +34,12 @@ adb install -r -g app.apk || adb install -r app.apk
 # persona as the app's own uid (run-as, so the app can read it), then read it back to prove it.
 case "${LOCALE:-}" in
   ar*) adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
-       adb shell run-as "$APP_ID" sh -c "mkdir -p files; printf %s ar > files/language.txt" 2>&1 | head -2
-       echo "seeded language: $(adb shell run-as "$APP_ID" cat files/language.txt 2>/dev/null | tr -d '\r')" ;;
+       # ci/robot-60min: a release APK is not debuggable, so run-as refuses it. adb root is
+       # available on these images: write the file as root and hand it back to the app's uid.
+       AUID=$(adb shell stat -c %u "/data/data/$APP_ID" 2>/dev/null | tr -d '\r')
+       adb shell "mkdir -p /data/data/$APP_ID/files; printf %s ar > /data/data/$APP_ID/files/language.txt" 2>&1 | head -2
+       if [ -n "$AUID" ]; then adb shell "chown -R $AUID:$AUID /data/data/$APP_ID/files; chmod 700 /data/data/$APP_ID/files; chmod 600 /data/data/$APP_ID/files/language.txt"; fi
+       echo "seeded language: $(adb shell cat "/data/data/$APP_ID/files/language.txt" 2>/dev/null | tr -d '\r') (uid ${AUID:-?})" ;;
 esac
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
 [ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
