@@ -9,8 +9,8 @@ mkdir -p "results/$PERSONA"
 # The app's own log, streamed from before the app opens: the harness clears logcat just after launch and the robot
 # clears it after every screen (scripts/android/screen.py), so a dump at the end is always empty. An exception
 # thrown while a screen is built shows only here (tag "flutter"), and it is why a screen can draw nothing.
-stdbuf -oL adb logcat -v time > "results/$PERSONA/logcat.txt" 2>&1 &
-LOGCAT_PID=$!
+( while :; do adb logcat -v time >> "results/$PERSONA/logcat.txt" 2>&1; sleep 1; done ) &
+LOGCAT_PID=$!   # `adb root` restarts adbd and kills the stream, so it reconnects instead of dying
 # 1. Blocked hosts must not resolve to a real IP from inside the emulator
 for h in $BLOCK_HOSTS; do
   ip=$(adb shell ping -c 1 -W 2 "$h" 2>&1 | head -1 | grep -oE '\(([0-9]{1,3}\.){3}[0-9]{1,3}\)' | tr -d '()')
@@ -257,6 +257,7 @@ python3 scripts/run_facts.py "results/$PERSONA" --persona "$PERSONA" --platform 
 
 # 8. Close the log stream opened at the top, then keep the lines that name a failure.
 kill "$LOGCAT_PID" 2>/dev/null || true
+pkill -f "adb logcat -v time" 2>/dev/null || true
 sleep 1
 grep -iE 'flutter|AndroidRuntime|FATAL|Exception' "results/$PERSONA/logcat.txt" 2>/dev/null | tail -300 > "results/$PERSONA/logcat-key.txt" || true
 echo "logcat kept: $(wc -l < "results/$PERSONA/logcat.txt" 2>/dev/null || echo 0) lines"
