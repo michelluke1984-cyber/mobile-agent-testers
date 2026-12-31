@@ -33,7 +33,9 @@ export APP_ID
 # named `x; id` would run `id` on the emulator, as root when `adb root` ran above.
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
+adb uninstall "$APP_ID" >/dev/null 2>&1 || true   # a diagnostic build can share versionName with the normal one
 adb install -r -g app.apk || adb install -r app.apk
+echo "installed: $(adb shell dumpsys package "$APP_ID" 2>/dev/null | grep -m1 versionCode | tr -d '\r')"
 # ci/robot-60min experiment: a .animations-on file in the repo root restores the phone's animation scales before
 # the app starts. The workflow turns them off for deterministic taps; a run with them on shows what a person who
 # never touched "Remove animations" in accessibility settings sees.
