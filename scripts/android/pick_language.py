@@ -102,6 +102,9 @@ def main():
     if not items:
         shot("results/00-language-check.png")
         print("PICKER_FAILED the picker did not list Arabic")
+        if len(sys.argv) > 2 and sys.argv[2] == "seed":
+            print("falling back to the stored language file")
+            return seed(PKG)
         print("labels after the tap: %r" % [label(n)[:30] for n in ns if label(n)][:40])
         return 1
     print("picker items: %r" % [(n.get("text"), n.get("content-desc"), n.get("bounds")) for n in items])
@@ -121,6 +124,38 @@ def main():
     print("PICKER_OK the app reads Arabic; screenshot at results/00-language-check.png")
     adb("shell", "am", "force-stop", PKG)
     return 0
+
+
+def seed(pkg):
+    """Write the stored language file as the app's own user, then say exactly what landed there.
+
+    The picker's dialog throws (main.dart chooseLanguage: a null Navigator), so no person can switch the
+    language in 1.0.90. This is the only remaining path to an Arabic screen; every step is printed so the
+    result cannot be mistaken for a user-reachable one.
+    """
+    adb("root")
+    time.sleep(3)
+    adb("wait-for-device")
+    uid = adb("shell", "stat", "-c", "%u:%g", "/data/data/%s" % pkg).strip()
+    print("app uid:gid = %r" % uid)
+    adb("shell", "mkdir", "-p", "/data/data/%s/files" % pkg)
+    adb("shell", "sh", "-c", "printf %%s ar > /data/data/%s/files/language.txt" % pkg)
+    adb("shell", "chown", "-R", uid, "/data/data/%s/files" % pkg)
+    adb("shell", "chmod", "700", "/data/data/%s/files" % pkg)
+    adb("shell", "chmod", "600", "/data/data/%s/files/language.txt" % pkg)
+    print("listing: %r" % adb("shell", "ls", "-l", "/data/data/%s/files/" % pkg).strip())
+    print("content: %r" % adb("shell", "cat", "/data/data/%s/files/language.txt" % pkg).strip())
+    adb("shell", "am", "force-stop", pkg)
+    time.sleep(1)
+    adb("shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")
+    time.sleep(8)
+    xml = dump()
+    ns = nodes(xml)
+    strings = [label(n) for n in ns if label(n)]
+    arabic = [s for s in strings if ARABIC.search(s)]
+    print("seeded: %d nodes, %d arabic strings, first: %r" % (len(ns), len(arabic), arabic[:6]))
+    shot("results/00-language-check.png")
+    return 0 if len(arabic) >= 3 else 1
 
 
 if __name__ == "__main__":
