@@ -184,7 +184,7 @@ class Phone:
 
 
 class Crawler:
-    def __init__(self, phone, results, app_id, taps=150, minutes=15.0, depth=8, clock=time.monotonic):
+    def __init__(self, phone, results, app_id, taps=900, minutes=60.0, depth=8, clock=time.monotonic):
         self.phone, self.results, self.app_id = phone, Path(results), app_id
         self.budget, self.depth, self.clock = taps, depth, clock
         self.began = clock()
@@ -441,8 +441,8 @@ def main(argv=None):
     parser.add_argument("results")
     parser.add_argument("--app-id", required=True)
     parser.add_argument("--persona", required=True)
-    parser.add_argument("--taps", type=int, default=150)
-    parser.add_argument("--minutes", type=float, default=15)
+    parser.add_argument("--taps", type=int, default=900)
+    parser.add_argument("--minutes", type=float, default=60)
     parser.add_argument("--depth", type=int, default=8)
     args = parser.parse_args(argv)
     results = Path(args.results)
