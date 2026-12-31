@@ -29,6 +29,13 @@ export APP_ID
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
 adb install -r -g app.apk || adb install -r app.apk
+# ci/robot-60min: the app never follows the phone's language (lib/src/languages.dart: English until the
+# player picks one), so an Arabic phone still opens in English. Seed the stored choice for an Arabic
+# persona, so what gets mapped is the Arabic interface rather than a second English run.
+case "${LOCALE:-}" in
+  ar*) adb root >/dev/null 2>&1; sleep 2; adb wait-for-device
+       adb shell "mkdir -p /data/data/$APP_ID/files && printf %s ar > /data/data/$APP_ID/files/language.txt" ;;
+esac
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
 [ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
 # High contrast text and color blindness filter. Animations are already off on every emulator (disable-animations in the workflow).
