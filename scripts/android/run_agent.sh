@@ -85,6 +85,11 @@ fi
 adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
 # The state the app needs before it opens, from fixtures/ (docs/fixtures.md). A file that is not valid stops here
 python3 scripts/fixtures.py state --app-id "$APP_ID" --platform android || exit 1
+# A focused probe instead of the robot: .probe-skills in the repo root runs one question and stops.
+if [ -f .probe-skills ]; then
+  python3 scripts/android/probe_skills.py "$APP_ID" "$PERSONA"
+  exit $?
+fi
 adb logcat -c
 adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 # A screenshot taken before the first real frame looks like a blank app. Wait for the tree to grow past the bare
