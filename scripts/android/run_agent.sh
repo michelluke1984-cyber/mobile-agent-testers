@@ -29,6 +29,15 @@ export APP_ID
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
 adb install -r -g app.apk || adb install -r app.apk
+# ci/robot-60min experiment: a .animations-on file in the repo root restores the phone's animation scales before
+# the app starts. The workflow turns them off for deterministic taps; a run with them on shows what a person who
+# never touched "Remove animations" in accessibility settings sees.
+if [ -f .animations-on ]; then
+  for k in window_animation_scale transition_animation_scale animator_duration_scale; do
+    adb shell settings put global "$k" 1.0
+  done
+  echo "animations restored: $(adb shell settings get global animator_duration_scale | tr -d '\r')"
+fi
 # ci/robot-60min: the app never follows the phone's language (lib/src/languages.dart: English until the
 # player picks one), so an Arabic phone still opens in English. Picking it in the app's own picker is the
 # path a person takes, so the harness takes it too, and stops the job if the app is still English after.
