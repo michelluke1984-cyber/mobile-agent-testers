@@ -49,7 +49,7 @@ fi
 # player picks one), so an Arabic phone still opens in English. Picking it in the app's own picker is the
 # path a person takes, so the harness takes it too, and stops the job if the app is still English after.
 case "${LOCALE:-}" in
-  ar*) python3 scripts/android/pick_language.py "$APP_ID" seed || { echo "::error::the language picker did not switch the app to Arabic"; exit 1; } ;;
+  ar*) python3 scripts/android/pick_language.py "$APP_ID" || { echo "::error::the language picker did not switch the app to Arabic"; exit 1; } ;;
 esac
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
 [ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
