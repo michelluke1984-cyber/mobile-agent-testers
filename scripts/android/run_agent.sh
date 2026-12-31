@@ -246,3 +246,9 @@ if [ -n "$AGENT_SAID" ] && [ "$APP_ID" = com.example.tinytodo ]; then   # its bu
 fi
 # shellcheck disable=SC2086  # four words or none
 python3 scripts/run_facts.py "results/$PERSONA" --persona "$PERSONA" --platform android --app-id "$APP_ID" --robot-notes "${ROBOT_LOG:-}" $AGENT_SAID
+
+# 8. The app's own log, kept with the persona's results: an exception thrown while building a screen is the only
+# way to see why that screen drew nothing. Written after the robot so it covers the whole session (2 MB buffer).
+adb logcat -d -v time > "results/$PERSONA/logcat.txt" 2>&1 || true
+grep -iE 'flutter|AndroidRuntime|FATAL|Exception' "results/$PERSONA/logcat.txt" 2>/dev/null | tail -300 > "results/$PERSONA/logcat-key.txt" || true
+echo "logcat kept: $(wc -l < "results/$PERSONA/logcat.txt" 2>/dev/null || echo 0) lines"
