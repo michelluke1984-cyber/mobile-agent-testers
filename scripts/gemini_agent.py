@@ -147,6 +147,24 @@ def summary(events, model, stopped, code, errors, seconds):
                                   "cacheReadInputTokens": usage["cache_read_input_tokens"]}}}
 
 
+CONTINUE_PROMPT = ("Continue the mission exactly where you stopped. Do not start over: the previous turns are in "
+                   "this session. Keep going until the final report is written.")
+QUOTA_RE = re.compile(r"exceeded your current quota|requests per minute limit exceeded|rate.?limit|"
+                      r"RESOURCE_EXHAUSTED|API Error: 429|too many requests", re.I)
+RETRY_RE = re.compile(r"retry in ([\d.]+)\s*s|retry after ([\d.]+)\s*s?", re.I)
+
+
+def retry_delay(text, default=30.0):
+    """The wait Google names in the error, in seconds; 30 when it names none."""
+    m = RETRY_RE.search(text or "")
+    if not m:
+        return default
+    try:
+        return max(1.0, float(m.group(1) or m.group(2)))
+    except (TypeError, ValueError):
+        return default
+
+
 def run(args, out=sys.stdout):
     gemini = shutil.which(args.gemini)
     if not gemini:
@@ -186,40 +204,80 @@ def run(args, out=sys.stdout):
                    NO_BROWSER="true")
         if key:
             env["GEMINI_API_KEY"] = key
-        cmd = [gemini, "-p", args.prompt, "-o", "stream-json", "--admin-policy", str(home / "policy.toml")]
+        base_cmd = [gemini, "-o", "stream-json", "--admin-policy", str(home / "policy.toml")]
         if args.model:
-            cmd += ["-m", args.model]
-        # its own process group: stopping Gemini CLI also stops the commands it started
-        proc = subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                start_new_session=True)
-        errors = []
-        reader = _drain(proc.stderr, errors)
-        for line in proc.stdout:
-            if events_file:
-                events_file.write(line)
-                events_file.flush()
+            base_cmd += ["-m", args.model]
+        # A free Gemini key allows 5 to 15 requests a minute per model, and an agent makes its turns in bursts:
+        # 14 in 36 s is 23 a minute, so the provider cut the run off at the fourteenth turn and the whole phone
+        # was lost. The wrapper therefore paces the run itself: it stops the CLI every CHUNK turns, waits until
+        # those turns are worth at most one per MIN_INTERVAL seconds, and resumes the same session with -r latest.
+        # A quota error is waited out and retried the same way, using the delay Google names in the message.
+        min_interval = float(os.environ.get("GEMINI_MIN_INTERVAL_S") or 5)
+        chunk = int(os.environ.get("GEMINI_CHUNK_TURNS") or 6)
+        max_retries = int(os.environ.get("GEMINI_MAX_RETRIES") or 4)
+        retries, code, err_text = 0, 0, ""
+        resume = False
+        while True:
+            chunk_start, chunk_turns = time.time(), 0
+            cmd = base_cmd + ["-p", args.prompt if not resume else CONTINUE_PROMPT]
+            if resume:
+                cmd += ["-r", "latest"]
+            # its own process group: stopping Gemini CLI also stops the commands it started
+            proc = subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                    start_new_session=True)
+            errors = []
+            reader = _drain(proc.stderr, errors)
+            chunk_events, cut = [], False
+            for line in proc.stdout:
+                if events_file:
+                    events_file.write(line)
+                    events_file.flush()
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                chunk_events.append(event)
+                if event.get("type") == "tool_use":
+                    done += 1
+                    chunk_turns += 1
+                if args.max_turns and done >= args.max_turns:
+                    stopped = True
+                    cut = True
+                    _signal(proc, signal.SIGTERM)
+                    break
+                if chunk and chunk_turns >= chunk and done < args.max_turns:
+                    cut = True
+                    _signal(proc, signal.SIGTERM)
+                    break
             try:
-                event = json.loads(line)
-            except ValueError:
+                code = proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                _signal(proc, signal.SIGKILL)
+                code = proc.wait()
+            reader.join(timeout=5)
+            err_text = "".join(errors)
+            sys.stderr.write(err_text)
+            events.extend(chunk_events)
+            last_text = " ".join(str(e.get("message") or (e.get("error") or "")) for e in chunk_events[-5:])
+            if QUOTA_RE.search(err_text + " " + last_text) and retries < max_retries:
+                delay = retry_delay(err_text + " " + last_text)
+                retries += 1
+                print("gemini_agent: the provider refused a request for quota or rate (attempt %d of %d): "
+                      "waiting %.0f s and resuming the same session" % (retries, max_retries, delay),
+                      file=sys.stderr)
+                time.sleep(min(delay, 180))
+                resume = True
                 continue
-            if not isinstance(event, dict):
+            if cut and done < args.max_turns:
+                pace = chunk_turns * min_interval - (time.time() - chunk_start)
+                if pace > 0:
+                    time.sleep(min(pace, 120))
+                resume = True
                 continue
-            events.append(event)
-            if event.get("type") == "tool_use":
-                done += 1
-            if args.max_turns and done >= args.max_turns:
-                stopped = True
-                _signal(proc, signal.SIGTERM)
-                break
-        try:
-            code = proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            _signal(proc, signal.SIGKILL)
-            code = proc.wait()
-        reader.join(timeout=5)
-        err_text = "".join(errors)
-        sys.stderr.write(err_text)
+            break
         result = summary(events, args.model, stopped, code, err_text, time.time() - start)
         out.write(json.dumps(result) + "\n")
         return result
