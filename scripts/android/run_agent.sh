@@ -284,8 +284,46 @@ s = s.replace(old, old + """
           incoming: live.events
               .where((event) => event is LiveChatMessage)
               .map((event) => ChatMessage.fromLive((event as LiveChatMessage).data, null)),""", 1)
+# The account decides whether the panel translates at all: backend/app/chat/service.py seeds translation_mode
+# "original", and chat_panel.dart reads it. A case that demands a translation in that mode fails on correct
+# behaviour, which is what run 53147879776 did. Ask the server what this account asked for, and hold the panel to
+# that: in original mode the English row is the right thing to see and a translation is the wrong thing to show.
+helper = """
+Future<String> _translationMode() async {
+  final client = HttpClient();
+  try {
+    final request = await client.getUrl(Uri.parse('$_server/api/v1/chat/settings'));
+    request.headers.set('authorization', 'Bearer $_token');
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    return (jsonDecode(body) as Map<String, dynamic>)['translation_mode'] as String? ?? 'original';
+  } finally {
+    client.close(force: true);
+  }
+}
+
+void main() {"""
+if '_translationMode()' not in s:
+    assert '\nvoid main() {' in s, 'the chat case no longer has a main()'
+    s = s.replace('\nvoid main() {', '\n' + helper, 1)
+old_expect = """    expect(translated || saidNo, isTrue,
+        reason: 'the app must either show the Arabic translation with the English original beside it, or say it did '"""
+new_expect = """    final mode = await _translationMode();
+    if (mode != 'app_language') {
+      // the account asked for originals: what the panel shows is the message as it was written, and it must not
+      // dress it up as a translation. Demanding a translation here would fail on correct behaviour.
+      expect(englishBubble, isNotEmpty,
+          reason: 'with translation_mode="$mode" the reply is shown as it was written');
+      expect(translated, isFalse,
+          reason: 'with translation_mode="$mode" the panel must not present the English as a translation');
+      return;
+    }
+    expect(translated || saidNo, isTrue,
+        reason: 'the app must either show the Arabic translation with the English original beside it, or say it did '"""
+assert old_expect in s, 'the translation assertion changed shape'
+s = s.replace(old_expect, new_expect, 1)
 p.write_text(s)
-print('chat case: the match socket is wired into the panel')
+print('chat case: the panel is held to the account\'s own translation mode')
 PYEOF
     DEV=$(adb devices | awk 'NR==2{print $1}')
     ( cd "$SRC/mobile" && flutter test integration_test/two_client_chat_test.dart -d "$DEV" \
