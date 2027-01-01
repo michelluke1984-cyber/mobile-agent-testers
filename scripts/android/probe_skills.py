@@ -21,8 +21,12 @@ TABNAMES = ["Play", "Review", "Archive", "Academy", "Training", "Friends", "Plan
             "لعب", "مراجعة", "أرشيف", "أكاديمية", "تدريب", "الأصدقاء", "الاشتراك", "تقدمي"]
 
 
-def adb(*a):
-    return subprocess.run(["adb"] + list(a), capture_output=True, text=True).stdout
+def adb(*a, timeout=45):
+    try:
+        return subprocess.run(["adb"] + list(a), capture_output=True, text=True, timeout=timeout).stdout
+    except subprocess.TimeoutExpired:
+        print("PROBE adb timeout: %r" % (a,))
+        return ""
 
 
 def dump():
@@ -58,7 +62,10 @@ def tap(n):
 
 
 def shot(name):
-    subprocess.run("mkdir -p results/%s && adb exec-out screencap -p > results/%s/%s.png" % (PERSONA, PERSONA, name), shell=True)
+    try:
+        subprocess.run("mkdir -p results/%s && timeout 45 adb exec-out screencap -p > results/%s/%s.png" % (PERSONA, PERSONA, name), shell=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        print("PROBE screenshot timeout: %s" % name)
 
 
 def main():
@@ -78,7 +85,11 @@ def main():
         return 1
 
     # every tab: banner shown? back control present?
+    started = time.time()
     for i, t in enumerate(tabs):
+        if time.time() - started > 150:
+            print("PROBE_TIMEOUT stopped after 150 s")
+            break
         name = label(t)
         tap(t)
         x = dump()
