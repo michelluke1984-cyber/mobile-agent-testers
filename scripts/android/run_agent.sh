@@ -206,6 +206,10 @@ PYEOF
   device_test integration-test.apk app
   device_test integration-test-rows.apk rows
   device_test integration-test-screens.apk screens
+  if [ -f .probe-academy ]; then
+    echo "== academy probe"
+    python3 scripts/android/probe_academy.py "$APP_ID" "$PERSONA" || true
+  fi
   chat_test || FAILED=1
   kill "$LOGCAT_PID" 2>/dev/null || true
   pkill -f "adb logcat -v time" 2>/dev/null || true
