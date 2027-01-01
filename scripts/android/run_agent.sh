@@ -101,7 +101,8 @@ if [ -f .device-test ]; then
   FAILED=0
   device_test() {
     APK="$1"; NAME="$2"
-    echo "== $NAME apk: $(ls -l "$APK" 2>/dev/null || echo missing)"
+    if [ ! -f "$APK" ]; then echo "== $NAME apk: MISSING ($APK)"; FAILED=1; return 1; fi
+    echo "== $NAME apk: $(ls -l "$APK" | tr -s " ")"
     adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || adb install "$APK" >>/tmp/install-$NAME.log 2>&1
     echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
     adb logcat -c
