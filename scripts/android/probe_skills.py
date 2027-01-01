@@ -85,6 +85,7 @@ def main():
         return 1
 
     # every tab: banner shown? back control present?
+    started = time.time()
     for i, t in enumerate(tabs):
         if time.time() - started > 150:
             print("PROBE_TIMEOUT stopped after 150 s")
