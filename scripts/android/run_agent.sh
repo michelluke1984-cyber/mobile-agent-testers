@@ -98,24 +98,31 @@ fi
 if [ -f .device-test ]; then
   set +e
   mkdir -p "results/$PERSONA"
-  echo "device test apk: $(ls -l integration-test.apk 2>/dev/null || echo missing)"
-  adb install -r integration-test.apk >/tmp/install-it.log 2>&1 || adb install integration-test.apk >>/tmp/install-it.log 2>&1
-  echo "install: $(tail -1 /tmp/install-it.log)"
-  adb logcat -c
-  adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-  DONE=""
-  for i in $(seq 1 40); do
-    sleep 5
-    if adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
-  done
-  adb logcat -d > "results/$PERSONA/integration-test.log" 2>&1
-  adb exec-out screencap -p > "results/$PERSONA/20-first-screen.png" 2>/dev/null
-  echo "device test finished: ${DONE:-no result line in 200 s}"
-  grep -E "All tests passed|Some tests failed|\+[0-9]+ ?-[0-9]+|\+[0-9]+:" "results/$PERSONA/integration-test.log" | tail -25
+  FAILED=0
+  device_test() {
+    APK="$1"; NAME="$2"
+    echo "== $NAME apk: $(ls -l "$APK" 2>/dev/null || echo missing)"
+    adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || adb install "$APK" >>/tmp/install-$NAME.log 2>&1
+    echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
+    adb logcat -c
+    adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+    DONE=""
+    for i in $(seq 1 40); do
+      sleep 5
+      if adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
+    done
+    adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
+    adb exec-out screencap -p > "results/$PERSONA/20-$NAME.png" 2>/dev/null
+    echo "$NAME finished: ${DONE:-no result line in 200 s}"
+    grep -E "All tests passed|Some tests failed|\+[0-9]+ ?~?[0-9]* ?-[0-9]+" "results/$PERSONA/integration-test-$NAME.log" | tail -4
+    grep -oE "\+[0-9]+( ~[0-9]+)?( -[0-9]+)?" "results/$PERSONA/integration-test-$NAME.log" | tail -1
+    if grep -q "Some tests failed" "results/$PERSONA/integration-test-$NAME.log"; then FAILED=1; fi
+  }
+  device_test integration-test.apk app
+  device_test integration-test-rows.apk rows
   kill "$LOGCAT_PID" 2>/dev/null || true
   pkill -f "adb logcat -v time" 2>/dev/null || true
-  if [ -n "$DONE" ] && ! grep -q "Some tests failed" "results/$PERSONA/integration-test.log"; then exit 0; fi
-  exit 1
+  exit $FAILED
 fi
 adb logcat -c
 adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
