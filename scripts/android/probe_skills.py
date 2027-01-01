@@ -85,7 +85,6 @@ def main():
         return 1
 
     # every tab: banner shown? back control present?
-    started = time.time()
     for i, t in enumerate(tabs):
         if time.time() - started > 150:
             print("PROBE_TIMEOUT stopped after 150 s")
@@ -99,22 +98,39 @@ def main():
         title = [label(n) for n in ns if n.get("content-desc") and box(n) and box(n)[1] < 300
                  and not BACK.match(label(n)) and not BANNER.search(label(n))]
         print("PROBE tab %d %-12s banner=%s back=%s topbar=%r"
-              % (i, name, "yes" if banner else "no", "yes" if back else "NO", title[:4]))
-        if i == 4:   # the Skills screen
-            shot("10-skills")
-            if back:
-                tap(back[0])
-                y = dump()
-                ns2 = nodes(y)
-                now = [label(n) for n in ns2 if n.get("clickable") == "true" and box(n) and box(n)[1] > 1900
-                       and label(n) in TABNAMES]
-                still = [label(n) for n in ns2 if BANNER.search(label(n))]
-                left = not any(BACK.match(label(n)) for n in ns2)
-                print("PROBE back tap: left the screen=%s, banner still=%s" % (left, "yes" if still else "no"))
-                print("PROBE_BACK_%s" % ("WORKED" if left else "FAILED"))
-                shot("11-after-back")
-            else:
-                print("PROBE_BACK_FAILED no back control on the Skills screen")
+              % (i, name, "yes" if banner else "no", "yes" if back else "no", title[:4]))
+    print("PROBE tabs done")
+
+    # The pushed Skills route (My games > Skills): this is the screen that must keep its bar while it loads.
+    tap(tabs[1])                      # My games
+    x = dump()
+    ns = nodes(x)
+    chip = [n for n in ns if n.get("clickable") == "true" and label(n) in ("Skills", "\u0627\u0644\u0645\u0647\u0627\u0631\u0627\u062a")]
+    print("PROBE skills chip on My games: %r" % [(label(n), n.get("bounds")) for n in chip])
+    if not chip:
+        print("PROBE_FAILED no Skills chip on My games")
+        return 1
+    tap(chip[0])
+    time.sleep(2)
+    x = dump()
+    ns = nodes(x)
+    banner = [label(n) for n in ns if BANNER.search(label(n))]
+    back = [n for n in ns if BACK.match(label(n))]
+    titles = [label(n) for n in ns if label(n) and box(n) and box(n)[1] < 320][:5]
+    print("PROBE skills route: banner=%s back=%s titles=%r" % ("yes" if banner else "no", "yes" if back else "NO", titles))
+    shot("10-skills")
+    if back:
+        tap(back[0])
+        time.sleep(2)
+        y = dump()
+        ns2 = nodes(y)
+        still_back = [n for n in ns2 if BACK.match(label(n))]
+        still_banner = [label(n) for n in ns2 if BANNER.search(label(n))]
+        print("PROBE after back: back gone=%s banner=%s" % ("yes" if not still_back else "no", "yes" if still_banner else "no"))
+        print("PROBE_BACK_%s" % ("WORKED" if not still_back else "FAILED"))
+        shot("11-after-back")
+    else:
+        print("PROBE_BACK_FAILED no back control on the Skills route")
     print("PROBE_DONE")
     return 0
 
