@@ -182,8 +182,18 @@ if [ -f .device-test ]; then
     echo "== chat: python3 is $(python3 -V 2>&1) at $(command -v python3)"
     if [ ! -x "$SRC/.venv/bin/python" ]; then
       if ! command -v uv >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh >/tmp/uv-install.log 2>&1 || echo "== chat: uv could not be installed"
+        # the pipe matters: run 53127097992 downloaded the installer into a log file and never ran it, so the job said
+        # "uv is missing" and fell through to ci_backend.sh's own venv on python 3.14, which has no psycopg-binary 3.2.3
+        curl -LsSf https://astral.sh/uv/install.sh 2>/dev/null | sh >/tmp/uv-install.log 2>&1 \
+          || echo "== chat: the uv installer failed"
         export PATH="$HOME/.local/bin:$PATH"
+        if ! command -v uv >/dev/null 2>&1; then
+          python3 -m pip install --user --break-system-packages uv >/tmp/uv-pip-install.log 2>&1 \
+            || echo "== chat: pip could not install uv either"
+          export PATH="$HOME/.local/bin:$PATH"
+        fi
+        echo "== chat: uv installer said: $(tail -3 /tmp/uv-install.log 2>/dev/null | tr '\n' ' ')"
+        echo "== chat: ~/.local/bin: $(ls "$HOME/.local/bin" 2>/dev/null | tr '\n' ' ')"
       fi
       echo "== chat: uv is $(command -v uv || echo missing)"
       if command -v uv >/dev/null 2>&1; then
