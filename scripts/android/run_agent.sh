@@ -222,6 +222,11 @@ if [ -f .device-test ]; then
     MATCH=$(grep '^MATCH_ID=' /tmp/ci-backend.env | cut -d= -f2-)
     EMU_SERVER=${SERVER/127.0.0.1/10.0.2.2}
     echo "== chat: backend on $SERVER, the phone reaches it at $EMU_SERVER, match ${MATCH:0:8}..."
+    # Translation is a subscription feature now: a free account that asks for it has to be refused by the server
+    # itself, not only by the client. PUT, because that is the route (backend/app/chat/router.py).
+    echo "== chat: free account asking for app_language: http $(curl -sS -o /tmp/chat-403.json -w '%{http_code}' \
+      -X PUT -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+      -d '{"translation_mode":"app_language"}' "$SERVER/api/v1/chat/settings") $(head -c 200 /tmp/chat-403.json)"
     AMERICAN=$(grep '^AMERICAN_TOKEN=' /tmp/ci-backend.env | cut -d= -f2-)
     for who in EGYPTIAN AMERICAN; do
       t=$TOKEN; [ "$who" = AMERICAN ] && t=$AMERICAN
@@ -322,8 +327,47 @@ new_expect = """    final mode = await _translationMode();
         reason: 'the app must either show the Arabic translation with the English original beside it, or say it did '"""
 assert old_expect in s, 'the translation assertion changed shape'
 s = s.replace(old_expect, new_expect, 1)
+# The owner made chat translation a subscription feature: a free account must see the option locked with the reason
+# under it, and the chat must keep working. The case ends with the messages exchanged, so this reads the sheet last.
+prem_anchor = """    expect(american.first['language'], anyOf('en', 'und'),
+        reason: 'the English reply keeps its own language on the server: the row says ${american.first['language']}');"""
+prem_block = prem_anchor + """
+
+    // What a free account actually sees: the option greyed out with the reason under it, not a switch that fails on
+    // the tap. The messages above are the other half of this case: the chat works without the subscription.
+    final gear = find.byKey(const Key('chat-translation-settings'));
+    if (gear.evaluate().isEmpty) {
+      print('PROBE CHATPREM no chat-translation-settings button');
+    } else {
+      await tester.tap(gear.first);
+      await tester.pump(const Duration(seconds: 1));
+      await _pumpUntil(tester,
+          () => find.byKey(const Key('chat-translation-app-language')).evaluate().isNotEmpty, seconds: 10);
+      final option = find.byKey(const Key('chat-translation-app-language'));
+      var state = 'missing';
+      var title = '';
+      var reason = '';
+      if (option.evaluate().isNotEmpty) {
+        final w = tester.widget(option.first);
+        if (w is RadioListTile<String>) {
+          state = w.onChanged == null ? 'locked' : 'enabled';
+          final t = w.title;
+          if (t is Text) title = t.data ?? '';
+          final s = w.subtitle;
+          if (s is Text) reason = s.data ?? '';
+        }
+      }
+      print('PROBE CHATPREM state=$state title="$title" reason="$reason"');
+      if (option.evaluate().isNotEmpty) {
+        Navigator.of(tester.element(option.first)).pop();
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }"""
+if 'PROBE CHATPREM' not in s:
+    assert prem_anchor in s, 'the chat case no longer ends the way the premium check expects'
+    s = s.replace(prem_anchor, prem_block, 1)
 p.write_text(s)
-print('chat case: the panel is held to the account\'s own translation mode')
+print('chat case: the panel is held to the account\'s own translation mode, and a free account is asked what it sees')
 PYEOF
     DEV=$(adb devices | awk 'NR==2{print $1}')
     ( cd "$SRC/mobile" && flutter test integration_test/two_client_chat_test.dart -d "$DEV" \
