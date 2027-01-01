@@ -110,6 +110,7 @@ if [ -f .device-test ]; then
     DONE=""
     for i in $(seq 1 40); do
       sleep 5
+      if [ $((i % 3)) -eq 0 ]; then adb exec-out screencap -p > "results/$PERSONA/20-$NAME-t$i.png" 2>/dev/null; fi
       if adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
     adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
