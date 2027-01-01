@@ -288,10 +288,16 @@ s = s.replace(pump, """    final live = LiveMatchClient(
 
 lang = "          appLanguage: 'ar',"
 assert lang in s, "the chat case no longer passes appLanguage: 'ar'"
-s = s.replace(lang, lang + """
+# Japanese this round, and the panel gets the words its own screens read: the app's play screen never passed them,
+# so the panel drew English over a Japanese interface.
+s = s.replace(lang, "          appLanguage: 'ja',\n          strings: Strings.of('ja').screenStrings," + """
           incoming: live.events
               .where((event) => event is LiveChatMessage)
               .map((event) => ChatMessage.fromLive((event as LiveChatMessage).data, null)),""", 1)
+
+l10n = "import 'package:chess_app/src/live_client.dart';"
+assert l10n in s
+s = s.replace(l10n, l10n + "\nimport 'package:chess_app/src/l10n.dart';", 1)
 
 helper = '''
 Future<String> _translationMode() async {
@@ -315,7 +321,19 @@ if '_translationMode()' not in s:
 old_expect = """    expect(translated || saidNo, isTrue,
         reason: 'the app must either show the Arabic translation with the English original beside it, or say it did '"""
 assert old_expect in s, 'the translation assertion changed shape'
-new_expect = """    // What a free account actually sees: the option greyed out with the reason under it, not a switch that fails on
+new_expect = """    // Every word the panel draws, and any of them that is plain English: in a Japanese panel an English label is the
+    // failure the owner reported.
+    final panelTexts = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((t) => (t.data ?? '').trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    print('PROBE CHATTEXTS $panelTexts');
+    final englishOnly =
+        panelTexts.where((t) => RegExp(r"^[A-Za-z][A-Za-z0-9 ,.!?'-]{2,}$").hasMatch(t)).toList();
+    print('PROBE CHATENGLISH $englishOnly');
+
+    // What a free account actually sees: the option greyed out with the reason under it, not a switch that fails on
     // the tap. The messages above are the other half of this case: the chat works without the subscription.
     final gear = find.byKey(const Key('chat-translation-settings'));
     if (gear.evaluate().isEmpty) {
