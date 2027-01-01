@@ -437,6 +437,22 @@ PYEOF
     tail -30 "results/$PERSONA/integration-test-chat.log"
     echo "== peer log:"; tail -8 "results/$PERSONA/chat-peer.log"
     echo "== chat: backend log tail:"; tail -12 /tmp/ci-backend.log 2>/dev/null
+    if [ $CHAT -ne 0 ]; then echo "== chat: the case did not pass, the log above says why"; fi
+
+    # The owner's own device benchmark (scripts/engine_benchmark_device.sh): nodes per second is a fact about a phone,
+    # and this job has the phone. Run it as written, print what it printed, and change nothing in it.
+    if [ -f "$SRC/scripts/engine_benchmark_device.sh" ]; then
+      echo "== benchmark: $SRC/scripts/engine_benchmark_device.sh"
+      ( cd "$SRC" && PATH="/tmp/flutter/bin:$PATH" DEVICE="$DEV" \
+          timeout 600 bash scripts/engine_benchmark_device.sh ) > "results/$PERSONA/engine-benchmark.log" 2>&1
+      BENCH=$?
+      echo "== benchmark finished: exit $BENCH"
+      cat "results/$PERSONA/engine-benchmark.log" | tail -30
+      grep -o 'BENCHMARK_RECORD .*' "results/$PERSONA/engine-benchmark.log" | head -1
+    else
+      echo "== benchmark: no scripts/engine_benchmark_device.sh in this commit"
+    fi
+
     if [ $CHAT -ne 0 ]; then echo "== chat: the case did not pass, the log above says why"; return 1; fi
     return 0
   }
