@@ -103,13 +103,14 @@ def main():
     print("PROBE tabs done")
 
     # The pushed Skills route (My games > Skills): this is the screen that must keep its bar while it loads.
-    tap(tabs[1])                      # My games
+    # The Skills record is pushed from the chip row on the Training tab; the My games tab is empty offline.
+    tap(tabs[4])
     x = dump()
     ns = nodes(x)
     chip = [n for n in ns if n.get("clickable") == "true" and label(n) in ("Skills", "\u0627\u0644\u0645\u0647\u0627\u0631\u0627\u062a")]
-    print("PROBE skills chip on My games: %r" % [(label(n), n.get("bounds")) for n in chip])
+    print("PROBE skills chip on Training: %r" % [(label(n), n.get("bounds")) for n in chip])
     if not chip:
-        print("PROBE_FAILED no Skills chip on My games")
+        print("PROBE_FAILED no Skills chip on the Training tab")
         return 1
     tap(chip[0])
     time.sleep(2)
