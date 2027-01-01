@@ -97,25 +97,25 @@ fi
 # .device-test: run the app's own integration tests on this phone instead of the robot (docs/device-tests.md).
 if [ -f .device-test ]; then
   set +e
-  SRC="$RUNNER_TEMP/app-src"
-  rm -rf "$SRC"
-  git clone --depth 1 "https://x-access-token:${SOURCE_REPO_TOKEN}@github.com/${APP_SOURCE}.git" "$SRC" >/tmp/clone.log 2>&1
-  cd "$SRC" && git fetch --depth 1 origin "${APP_REF}" >>/tmp/clone.log 2>&1 && git checkout FETCH_HEAD >>/tmp/clone.log 2>&1
-  echo "source: $(git rev-parse --short HEAD 2>/dev/null) $(grep -m1 '^version' mobile/pubspec.yaml 2>/dev/null)"
-  git clone --depth 1 -b 3.27.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter" >/dev/null 2>&1
-  export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
   mkdir -p "results/$PERSONA"
-  cd "$SRC/mobile"
-  flutter pub get >/tmp/itest.log 2>&1
-  timeout 600 flutter test integration_test/app_smoke_test.dart -d "$(adb devices | awk '/emulator/{print $1; exit}')" >>/tmp/itest.log 2>&1
-  CODE=$?
-  echo "integration test exit: $CODE"
-  grep -E "^[0-9]{2}:[0-9]{2} \+|Some tests failed|All tests passed|\+[0-9]+ -[0-9]+" /tmp/itest.log | tail -20
-  cp /tmp/itest.log "results/$PERSONA/integration-test.log"
-  adb exec-out screencap -p > "results/$PERSONA/20-first-screen.png"
+  echo "device test apk: $(ls -l integration-test.apk 2>/dev/null || echo missing)"
+  adb install -r integration-test.apk >/tmp/install-it.log 2>&1 || adb install integration-test.apk >>/tmp/install-it.log 2>&1
+  echo "install: $(tail -1 /tmp/install-it.log)"
+  adb logcat -c
+  adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  DONE=""
+  for i in $(seq 1 40); do
+    sleep 5
+    if adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
+  done
+  adb logcat -d > "results/$PERSONA/integration-test.log" 2>&1
+  adb exec-out screencap -p > "results/$PERSONA/20-first-screen.png" 2>/dev/null
+  echo "device test finished: ${DONE:-no result line in 200 s}"
+  grep -E "All tests passed|Some tests failed|\+[0-9]+ ?-[0-9]+|\+[0-9]+:" "results/$PERSONA/integration-test.log" | tail -25
   kill "$LOGCAT_PID" 2>/dev/null || true
   pkill -f "adb logcat -v time" 2>/dev/null || true
-  exit $CODE
+  if [ -n "$DONE" ] && ! grep -q "Some tests failed" "results/$PERSONA/integration-test.log"; then exit 0; fi
+  exit 1
 fi
 adb logcat -c
 adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
