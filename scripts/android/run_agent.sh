@@ -370,10 +370,23 @@ p.write_text(s)
 print('chat case: the panel is held to the account\'s own translation mode, and a free account is asked what it sees')
 PYEOF
     DEV=$(adb devices | awk 'NR==2{print $1}')
-    ( cd "$SRC/mobile" && flutter test integration_test/two_client_chat_test.dart -d "$DEV" \
-        --dart-define=CHESS_SERVER="$EMU_SERVER" --dart-define=CHESS_TOKEN="$TOKEN" \
-        --dart-define=MATCH_ID="$MATCH" ) > "results/$PERSONA/integration-test-chat.log" 2>&1
+    chat_run() {
+      ( cd "$SRC/mobile" && flutter test integration_test/two_client_chat_test.dart -d "$DEV" \
+          --dart-define=CHESS_SERVER="$EMU_SERVER" --dart-define=CHESS_TOKEN="$TOKEN" \
+          --dart-define=MATCH_ID="$MATCH" ) > "results/$PERSONA/integration-test-chat.log" 2>&1
+    }
+    chat_run
     CHAT=$?
+    # ':app:packageDebug' has failed on two runners in a row with "IncrementalSplitterRunnable" and nothing else to
+    # go on, while the same build passed on other runners: a clean retry is cheaper than losing the whole round, and
+    # the log of the first attempt is kept beside the second.
+    if grep -q "packageDebug" "results/$PERSONA/integration-test-chat.log"; then
+      echo "== chat: packageDebug failed, retrying once after a clean"
+      cp "results/$PERSONA/integration-test-chat.log" "results/$PERSONA/integration-test-chat-attempt1.log"
+      ( cd "$SRC/mobile" && flutter clean >/dev/null 2>&1; flutter pub get >/tmp/pubget2.log 2>&1 )
+      chat_run
+      CHAT=$?
+    fi
     kill $SHOTS 2>/dev/null || true
     wait $PEER 2>/dev/null || true
     bash "$SRC/scripts/ci_backend.sh" --stop >/dev/null 2>&1 || true
