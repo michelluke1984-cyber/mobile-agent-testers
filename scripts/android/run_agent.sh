@@ -88,7 +88,11 @@ python3 scripts/fixtures.py state --app-id "$APP_ID" --platform android || exit 
 # A focused probe instead of the robot: .probe-skills in the repo root runs one question and stops.
 if [ -f .probe-skills ]; then
   python3 scripts/android/probe_skills.py "$APP_ID" "$PERSONA"
-  exit $?
+  CODE=$?
+  # the logcat stream keeps the step's pipe open: close it before leaving or the job hangs for an hour
+  kill "$LOGCAT_PID" 2>/dev/null || true
+  pkill -f "adb logcat -v time" 2>/dev/null || true
+  exit $CODE
 fi
 adb logcat -c
 adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
