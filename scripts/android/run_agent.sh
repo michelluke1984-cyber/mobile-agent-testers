@@ -117,12 +117,20 @@ if [ -f .device-test ]; then
     # probe read the screens suite's "All tests passed" as its own: run 53183932904 printed 15 tests and not one PROBE
     # line. Clear twice with a gap, and ignore a result line in the first 20 s.
     adb logcat -c; sleep 2; adb logcat -c
+    # Counting seconds is not enough: the previous suite's process keeps writing for a moment after the clear, so its
+    # "All tests passed" survives into this run's buffer and a loop that only waits 20 s reads it as this suite's
+    # result (run 53183932904 did exactly that). Take the phone's own clock at launch and drop every line stamped
+    # before it, so the result line that ends the loop belongs to the suite that was just installed.
+    START_TS="$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')"
+    echo "$NAME launched at $START_TS"
     adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     DONE=""
     for i in $(seq 1 40); do
       sleep 5
       if [ $((i % 3)) -eq 0 ]; then adb exec-out screencap -p > "results/$PERSONA/20-$NAME-t$i.png" 2>/dev/null; fi
-      if [ "$i" -gt 4 ] && adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
+      adb logcat -d > "/tmp/lc-$NAME.txt" 2>/dev/null
+      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' "/tmp/lc-$NAME.txt" \
+           | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
     adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
     adb exec-out screencap -p > "results/$PERSONA/20-$NAME.png" 2>/dev/null
@@ -140,27 +148,33 @@ if [ -f .device-test ]; then
   # looked for by text was not on the shell either, so it reported "no academy tab" and produced nothing. This runs the
   # probe case the build job adds to the app sources and prints every key and text the tree carries at each step.
   probe_test() {
-    APK="integration-test-probe.apk"; NAME=probe
-    if [ ! -f "$APK" ]; then echo "== probe apk: MISSING ($APK)"; return 1; fi
-    adb install -r "$APK" >/tmp/install-probe.log 2>&1 || adb install "$APK" >>/tmp/install-probe.log 2>&1
-    echo "probe install: $(tail -1 /tmp/install-probe.log)"
-    adb logcat -c
+    APK="${1:-integration-test-probe.apk}"; NAME="${2:-probe}"
+    if [ ! -f "$APK" ]; then echo "== $NAME apk: MISSING ($APK)"; return 1; fi
+    adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || adb install "$APK" >>/tmp/install-$NAME.log 2>&1
+    echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
+    adb logcat -c; sleep 2; adb logcat -c
+    START_TS="$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')"
+    echo "$NAME launched at $START_TS"
     adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-    ( for i in $(seq 1 90); do sleep 4; adb exec-out screencap -p > "results/$PERSONA/probe-t$i.png" 2>/dev/null; done ) &
+    ( for i in $(seq 1 120); do sleep 4; adb exec-out screencap -p > "results/$PERSONA/$NAME-t$i.png" 2>/dev/null; done ) &
     SHOTSP=$!
     DONE=""
-    # the probe now walks three languages, each held on screen long enough to be photographed: 200 s was the old
-    # ceiling and the case is longer than that
-    for i in $(seq 1 64); do
+    # The probe walks several languages, holds each on screen to be photographed and plays a mate to the end: 200 s was
+    # the old ceiling. The result line must be stamped at or after this launch, or it is the previous suite's (run
+    # 53187941751 stopped the probe after two of its six cases and captured no ENGINE, MATE, TABSIZE or SCALE line).
+    for i in $(seq 1 100); do
       sleep 5
-      if [ "$i" -gt 4 ] && adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
+      adb logcat -d > "/tmp/lc-$NAME.txt" 2>/dev/null
+      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' "/tmp/lc-$NAME.txt" \
+           | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
     kill $SHOTSP 2>/dev/null || true
-    adb logcat -d > "results/$PERSONA/integration-test-probe.log" 2>&1
-    adb exec-out screencap -p > "results/$PERSONA/probe.png" 2>/dev/null
-    echo "probe finished: ${DONE:-no result line in 200 s}"
-    grep -aE "PROBE|All tests passed|Some tests failed" "results/$PERSONA/integration-test-probe.log" \
-      | sed -e 's/^.*I flutter : //' | cut -c1-1100 | tail -100
+    adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
+    adb exec-out screencap -p > "results/$PERSONA/$NAME.png" 2>/dev/null
+    echo "$NAME finished: ${DONE:-no result line in 500 s}"
+    if [ -z "$DONE" ]; then echo "$NAME: no result line in 500 s, so the run did not finish."; FAILED=1; fi
+    grep -aE "PROBE|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
+      | sed -e 's/^.*I flutter : //' | cut -c1-1100 | tail -120
   }
   # two_client_chat_test takes values that are made at run time (an account's token, a match id) and a Flutter
   # integration test takes them as --dart-define at build time: so this one case is built here, on the machine that
@@ -461,7 +475,16 @@ PYEOF
   device_test integration-test-screens.apk screens
   if [ -f .probe-academy ]; then
     echo "== academy probe (widget tree, from the probe case the build job adds)"
-    probe_test || echo "== academy probe: no probe apk in the artifact"
+    probe_test integration-test-probe.apk probe || echo "== academy probe: no probe apk in the artifact"
+    # The same case against a build that also carries libstockfish.so: the loader prefers it, so the ENGINE line says
+    # which engine the app actually starts when 16.1 is present. The build job adds that file for x86_64 only, which is
+    # the emulator's ABI; the first probe above proves the fallback, this one proves the preference.
+    if [ -f integration-test-probe16.apk ]; then
+      echo "== engine probe (the same case, with libstockfish.so in the build)"
+      probe_test integration-test-probe16.apk probe16 || echo "== engine probe: probe16 did not run"
+    else
+      echo "== engine probe: no integration-test-probe16.apk in the artifact (16.1 was not built for x86_64)"
+    fi
   fi
   chat_test || FAILED=1
   kill "$LOGCAT_PID" 2>/dev/null || true
