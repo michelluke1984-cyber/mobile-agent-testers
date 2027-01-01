@@ -241,6 +241,38 @@ PYEOF
     done
     echo "== chat: JAVA_HOME=${JAVA_HOME:-unset} $( [ -n "${JAVA_HOME:-}" ] && "$JAVA_HOME/bin/java" -version 2>&1 | head -1 )"
     ( cd "$SRC/mobile" && flutter pub get >/tmp/pubget.log 2>&1 )
+    # The case mounts ChatPanel without `incoming:`, and the panel only takes a message that arrives while it is
+    # open from that stream (chat_panel.dart: "without this the panel only ever showed what was there when it was
+    # opened"). Run 53136599231 proved the round trip on the server - the peer log holds the Arabic and the English
+    # row - while the case failed on "the reply has to reach this app". The app's own play screen wires the socket
+    # this way, so the case does the same here instead of measuring the harness.
+    python3 - "$SRC/mobile/integration_test/two_client_chat_test.dart" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1]); s = p.read_text()
+if 'incoming: live.events' in s:
+    print('chat case: the socket is already wired'); raise SystemExit(0)
+imp = "import 'package:chess_app/src/screens/chat_panel.dart';"
+assert imp in s, 'the chat case no longer imports screens/chat_panel.dart'
+s = s.replace(imp, imp + "\nimport 'package:chess_app/src/chat.dart';\nimport 'package:chess_app/src/live_client.dart';", 1)
+anchor = "    await tester.pumpWidget(MaterialApp("
+assert anchor in s, 'the chat case no longer pumps the panel the same way'
+s = s.replace(anchor, """    final live = LiveMatchClient(
+      baseUri: Uri.parse(_server),
+      token: _token,
+      tokenProvider: () => _token,
+      matchId: _match,
+    );
+    await live.connect();
+""" + anchor, 1)
+old = "          appLanguage: 'ar',"
+assert old in s, "the chat case no longer passes appLanguage: 'ar'"
+s = s.replace(old, old + """
+          incoming: live.events
+              .where((event) => event is LiveChatMessage)
+              .map((event) => ChatMessage.fromLive((event as LiveChatMessage).data, null)),""", 1)
+p.write_text(s)
+print('chat case: the match socket is wired into the panel')
+PYEOF
     DEV=$(adb devices | awk 'NR==2{print $1}')
     ( cd "$SRC/mobile" && flutter test integration_test/two_client_chat_test.dart -d "$DEV" \
         --dart-define=CHESS_SERVER="$EMU_SERVER" --dart-define=CHESS_TOKEN="$TOKEN" \
