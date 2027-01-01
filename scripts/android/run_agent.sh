@@ -133,8 +133,59 @@ if [ -f .device-test ]; then
     grep -oE "\+[0-9]+( ~[0-9]+)?( -[0-9]+)?" "results/$PERSONA/integration-test-$NAME.log" | tail -1
     if grep -q "Some tests failed" "results/$PERSONA/integration-test-$NAME.log"; then FAILED=1; fi
   }
+  # two_client_chat_test takes values that are made at run time (an account's token, a match id) and a Flutter
+  # integration test takes them as --dart-define at build time: so this one case is built here, on the machine that
+  # has the phone, instead of installed from the artifact. The backend and the American peer run in this job beside it.
+  chat_test() {
+    SRC=/tmp/appsrc
+    rm -rf "$SRC"; mkdir -p "$SRC"
+    tar xzf out/app-src.tgz -C "$SRC" 2>/dev/null || { echo "== chat: no app sources in the artifact (out/app-src.tgz)"; return 1; }
+    if [ ! -x /tmp/flutter/bin/flutter ]; then
+      git clone --depth 1 -b 3.27.4 https://github.com/flutter/flutter.git /tmp/flutter >/tmp/flutter-clone.log 2>&1 \
+        || { echo "== chat: the Flutter SDK could not be cloned"; tail -5 /tmp/flutter-clone.log; return 1; }
+    fi
+    export PATH="/tmp/flutter/bin:$PATH"
+    bash "$SRC/scripts/ci_backend.sh" --start >/tmp/ci-backend.log 2>&1 \
+      || { echo "== chat: the backend did not start"; tail -25 /tmp/ci-backend.log; return 1; }
+    SERVER=$(grep '^CHESS_SERVER=' /tmp/ci-backend.env | cut -d= -f2-)
+    TOKEN=$(grep '^EGYPTIAN_TOKEN=' /tmp/ci-backend.env | cut -d= -f2-)
+    MATCH=$(grep '^MATCH_ID=' /tmp/ci-backend.env | cut -d= -f2-)
+    EMU_SERVER=${SERVER/127.0.0.1/10.0.2.2}
+    echo "== chat: backend on $SERVER, the phone reaches it at $EMU_SERVER, match ${MATCH:0:8}..."
+    CONF="$SRC/mobile/android/app/src/main/res/xml/network_security_config.xml"
+    if [ -f "$CONF" ] && ! grep -q '10.0.2.2' "$CONF"; then
+      python3 - "$CONF" <<'PYEOF'
+import sys, pathlib
+p = pathlib.Path(sys.argv[1]); s = p.read_text()
+m = '        <domain includeSubdomains="false">localhost</domain>'
+if m in s and '10.0.2.2' not in s:
+    p.write_text(s.replace(m, m + '\n        <domain includeSubdomains="false">10.0.2.2</domain>', 1))
+PYEOF
+    fi
+    python3 "$SRC/scripts/ci_chat_peer.py" > "results/$PERSONA/chat-peer.log" 2>&1 &
+    PEER=$!
+    ( for i in $(seq 1 45); do sleep 10; adb exec-out screencap -p > "results/$PERSONA/20-chat-t$i.png" 2>/dev/null; done ) &
+    SHOTS=$!
+    ( cd "$SRC/mobile" && flutter pub get >/tmp/pubget.log 2>&1 )
+    DEV=$(adb devices | awk 'NR==2{print $1}')
+    ( cd "$SRC/mobile" && flutter test integration_test/two_client_chat_test.dart -d "$DEV" \
+        --dart-define=CHESS_SERVER="$EMU_SERVER" --dart-define=CHESS_TOKEN="$TOKEN" \
+        --dart-define=MATCH_ID="$MATCH" ) > "results/$PERSONA/integration-test-chat.log" 2>&1
+    CHAT=$?
+    kill $SHOTS 2>/dev/null || true
+    wait $PEER 2>/dev/null || true
+    bash "$SRC/scripts/ci_backend.sh" --stop >/dev/null 2>&1 || true
+    adb exec-out screencap -p > "results/$PERSONA/20-chat.png" 2>/dev/null
+    echo "== chat finished: exit $CHAT"
+    tail -30 "results/$PERSONA/integration-test-chat.log"
+    echo "== peer log:"; tail -8 "results/$PERSONA/chat-peer.log"
+    if [ $CHAT -ne 0 ]; then echo "== chat: the case did not pass, the log above says why"; return 1; fi
+    return 0
+  }
   device_test integration-test.apk app
   device_test integration-test-rows.apk rows
+  device_test integration-test-screens.apk screens
+  chat_test || FAILED=1
   kill "$LOGCAT_PID" 2>/dev/null || true
   pkill -f "adb logcat -v time" 2>/dev/null || true
   exit $FAILED
