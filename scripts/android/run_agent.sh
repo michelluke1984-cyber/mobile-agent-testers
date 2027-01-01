@@ -270,30 +270,30 @@ import pathlib, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text()
 if 'incoming: live.events' in s:
     print('chat case: the socket is already wired'); raise SystemExit(0)
+
 imp = "import 'package:chess_app/src/screens/chat_panel.dart';"
 assert imp in s, 'the chat case no longer imports screens/chat_panel.dart'
 s = s.replace(imp, imp + "\nimport 'package:chess_app/src/chat.dart';\nimport 'package:chess_app/src/live_client.dart';", 1)
-anchor = "    await tester.pumpWidget(MaterialApp("
-assert anchor in s, 'the chat case no longer pumps the panel the same way'
-s = s.replace(anchor, """    final live = LiveMatchClient(
+
+pump = "    await tester.pumpWidget(MaterialApp("
+assert pump in s, 'the chat case no longer pumps the panel the same way'
+s = s.replace(pump, """    final live = LiveMatchClient(
       baseUri: Uri.parse(_server),
       token: _token,
       tokenProvider: () => _token,
       matchId: _match,
     );
     await live.connect();
-""" + anchor, 1)
-old = "          appLanguage: 'ar',"
-assert old in s, "the chat case no longer passes appLanguage: 'ar'"
-s = s.replace(old, old + """
+""" + pump, 1)
+
+lang = "          appLanguage: 'ar',"
+assert lang in s, "the chat case no longer passes appLanguage: 'ar'"
+s = s.replace(lang, lang + """
           incoming: live.events
               .where((event) => event is LiveChatMessage)
               .map((event) => ChatMessage.fromLive((event as LiveChatMessage).data, null)),""", 1)
-# The account decides whether the panel translates at all: backend/app/chat/service.py seeds translation_mode
-# "original", and chat_panel.dart reads it. A case that demands a translation in that mode fails on correct
-# behaviour, which is what run 53147879776 did. Ask the server what this account asked for, and hold the panel to
-# that: in original mode the English row is the right thing to see and a translation is the wrong thing to show.
-helper = """
+
+helper = '''
 Future<String> _translationMode() async {
   final client = HttpClient();
   try {
@@ -307,33 +307,15 @@ Future<String> _translationMode() async {
   }
 }
 
-void main() {"""
+void main() {'''
 if '_translationMode()' not in s:
     assert '\nvoid main() {' in s, 'the chat case no longer has a main()'
     s = s.replace('\nvoid main() {', '\n' + helper, 1)
+
 old_expect = """    expect(translated || saidNo, isTrue,
         reason: 'the app must either show the Arabic translation with the English original beside it, or say it did '"""
-new_expect = """    final mode = await _translationMode();
-    if (mode != 'app_language') {
-      // the account asked for originals: what the panel shows is the message as it was written, and it must not
-      // dress it up as a translation. Demanding a translation here would fail on correct behaviour.
-      expect(englishBubble, isNotEmpty,
-          reason: 'with translation_mode="$mode" the reply is shown as it was written');
-      expect(translated, isFalse,
-          reason: 'with translation_mode="$mode" the panel must not present the English as a translation');
-      return;
-    }
-    expect(translated || saidNo, isTrue,
-        reason: 'the app must either show the Arabic translation with the English original beside it, or say it did '"""
 assert old_expect in s, 'the translation assertion changed shape'
-s = s.replace(old_expect, new_expect, 1)
-# The owner made chat translation a subscription feature: a free account must see the option locked with the reason
-# under it, and the chat must keep working. The case ends with the messages exchanged, so this reads the sheet last.
-prem_anchor = """    expect(american.first['language'], anyOf('en', 'und'),
-        reason: 'the English reply keeps its own language on the server: the row says ${american.first['language']}');"""
-prem_block = prem_anchor + """
-
-    // What a free account actually sees: the option greyed out with the reason under it, not a switch that fails on
+new_expect = """    // What a free account actually sees: the option greyed out with the reason under it, not a switch that fails on
     // the tap. The messages above are the other half of this case: the chat works without the subscription.
     final gear = find.byKey(const Key('chat-translation-settings'));
     if (gear.evaluate().isEmpty) {
@@ -353,8 +335,8 @@ prem_block = prem_anchor + """
           state = w.onChanged == null ? 'locked' : 'enabled';
           final t = w.title;
           if (t is Text) title = t.data ?? '';
-          final s = w.subtitle;
-          if (s is Text) reason = s.data ?? '';
+          final sub = w.subtitle;
+          if (sub is Text) reason = sub.data ?? '';
         }
       }
       print('PROBE CHATPREM state=$state title="$title" reason="$reason"');
@@ -362,12 +344,28 @@ prem_block = prem_anchor + """
         Navigator.of(tester.element(option.first)).pop();
         await tester.pump(const Duration(seconds: 1));
       }
-    }"""
-if 'PROBE CHATPREM' not in s:
-    assert prem_anchor in s, 'the chat case no longer ends the way the premium check expects'
-    s = s.replace(prem_anchor, prem_block, 1)
+    }
+
+    // The account decides whether the panel translates at all: backend/app/chat/service.py seeds translation_mode
+    // "original" for a free account, and the panel reads it. A case that demands a translation in that mode fails on
+    // correct behaviour, which is what run 53147879776 did.
+    final mode = await _translationMode();
+    if (mode != 'app_language') {
+      expect(englishBubble, isNotEmpty,
+          reason: 'with translation_mode="$mode" the reply is shown as it was written');
+      expect(translated, isFalse,
+          reason: 'with translation_mode="$mode" the panel must not present the English as a translation');
+    } else {
+      expect(translated || saidNo, isTrue,
+          reason: 'the app must either show the Arabic translation with the English original beside it, or say it did '"""
+s = s.replace(old_expect, new_expect, 1)
+
+close = """            'the correct outcome, and this case passes for that reason alone.');"""
+assert close in s, 'the reason text changed'
+s = s.replace(close, close + "\n    }", 1)
+
 p.write_text(s)
-print('chat case: the panel is held to the account\'s own translation mode, and a free account is asked what it sees')
+print('chat case: socket wired, translation held to the account mode, free account asked what it sees')
 PYEOF
     DEV=$(adb devices | awk 'NR==2{print $1}')
     chat_run() {
