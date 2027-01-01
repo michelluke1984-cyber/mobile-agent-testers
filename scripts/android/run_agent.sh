@@ -487,9 +487,67 @@ PYEOF
     if [ $CHAT -ne 0 ]; then echo "== chat: the case did not pass, the log above says why"; return 1; fi
     return 0
   }
+  # A real match against an independent client on the deployed server: the app creates the account and the challenge,
+  # this job reads the code out of the log and starts the other side, and the case plays the app's own side. Both sides
+  # print their position after every ply, so the two records can be compared move by move.
+  live_test() {
+    APK="integration-test-live.apk"; NAME=live
+    LIVE_URL="https://chess-platform-production-5a1bcb75.up.railway.app"
+    if [ ! -f "$APK" ]; then echo "== live apk: MISSING ($APK)"; return 1; fi
+    if [ ! -x "$SRC/.venv/bin/python" ]; then echo "== live: no venv in the app sources, the other side cannot run"; return 1; fi
+    ( cd "$SRC" && .venv/bin/python -c 'import websockets' >/dev/null 2>&1 ) \
+      || ( cd "$SRC" && .venv/bin/pip install -q websockets ) >/tmp/live-pip.log 2>&1 \
+      || { echo "== live: websockets is not in the venv"; tail -5 /tmp/live-pip.log; }
+    adb install -r "$APK" >/tmp/install-live.log 2>&1 || adb install "$APK" >>/tmp/install-live.log 2>&1
+    echo "live install: $(tail -1 /tmp/install-live.log)"
+    adb logcat -c; sleep 2; adb logcat -c
+    START_TS="$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')"
+    echo "live launched at $START_TS"
+    adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+    ( for i in $(seq 1 200); do sleep 4; adb exec-out screencap -p > "results/$PERSONA/live-t$i.png" 2>/dev/null; done ) &
+    SHOTSL=$!
+    CODE=""
+    for i in $(seq 1 80); do
+      sleep 3
+      adb logcat -d > /tmp/lc-live.txt 2>/dev/null
+      CODE="$(grep -ao 'PROBE LIVE code=[A-Za-z0-9-]*' /tmp/lc-live.txt | tail -1 | cut -d= -f2)"
+      [ -n "$CODE" ] && break
+      grep -aq 'PROBE LIVE' /tmp/lc-live.txt || true
+    done
+    echo "== live: the code the app made: '${CODE:-none}'"
+    SCRIPT_PID=""
+    LIVE_OUT="$PWD/results/$PERSONA/live-match.txt"
+    if [ -n "$CODE" ]; then
+      ( cd "$SRC" && .venv/bin/python scripts/live_two_device_match.py --base-url "$LIVE_URL" --code "$CODE" \
+          --out "$LIVE_OUT" ) > "results/$PERSONA/live-script.log" 2>&1 &
+      SCRIPT_PID=$!
+      echo "== live: the other side started (pid $SCRIPT_PID) for code $CODE"
+    fi
+    DONE=""
+    for i in $(seq 1 150); do
+      sleep 5
+      adb logcat -d > /tmp/lc-live.txt 2>/dev/null
+      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' /tmp/lc-live.txt \
+           | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
+    done
+    kill $SHOTSL 2>/dev/null || true
+    adb logcat -d > "results/$PERSONA/integration-test-live.log" 2>&1
+    adb exec-out screencap -p > "results/$PERSONA/live.png" 2>/dev/null
+    echo "live finished: ${DONE:-no result line in 750 s}"
+    grep -aE "PROBE LIVE|All tests passed|Some tests failed" "results/$PERSONA/integration-test-live.log" \
+      | sed -e 's/^.*I flutter : //' | cut -c1-400 | tail -150
+    if [ -n "$SCRIPT_PID" ]; then
+      echo "== live: waiting for the other side to finish"
+      for i in $(seq 1 60); do kill -0 "$SCRIPT_PID" 2>/dev/null || break; sleep 5; done
+      kill "$SCRIPT_PID" 2>/dev/null || true
+      echo "== live: the other side said:"
+      tail -40 "results/$PERSONA/live-script.log" 2>/dev/null
+    fi
+  }
   device_test integration-test.apk app
   device_test integration-test-rows.apk rows
   device_test integration-test-screens.apk screens
+  live_test || echo "== live: the match case did not run"
   if [ -f .probe-academy ]; then
     echo "== academy probe (widget tree, from the probe case the build job adds)"
     probe_test integration-test-probe.apk probe || echo "== academy probe: no probe apk in the artifact"
