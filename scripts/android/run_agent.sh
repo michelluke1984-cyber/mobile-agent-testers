@@ -288,16 +288,13 @@ s = s.replace(pump, """    final live = LiveMatchClient(
 
 lang = "          appLanguage: 'ar',"
 assert lang in s, "the chat case no longer passes appLanguage: 'ar'"
-# Japanese this round, and the panel gets the words its own screens read: the app's play screen never passed them,
-# so the panel drew English over a Japanese interface.
-s = s.replace(lang, "          appLanguage: 'ja',\n          strings: Strings.of('ja').screenStrings," + """
+# Japanese this round, and NOTHING else supplied by the harness: the panel is mounted exactly as the app's play screen
+# mounts it (no 'strings'), so the words it draws are the app's own. If the app has not been fixed the panel is English
+# here, and that is the finding, not a harness gap to paper over.
+s = s.replace(lang, "          appLanguage: 'ja'," + """
           incoming: live.events
               .where((event) => event is LiveChatMessage)
               .map((event) => ChatMessage.fromLive((event as LiveChatMessage).data, null)),""", 1)
-
-l10n = "import 'package:chess_app/src/live_client.dart';"
-assert l10n in s
-s = s.replace(l10n, l10n + "\nimport 'package:chess_app/src/l10n.dart';", 1)
 
 helper = '''
 Future<String> _translationMode() async {
