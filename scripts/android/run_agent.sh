@@ -85,6 +85,14 @@ fi
 adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
 # The state the app needs before it opens, from fixtures/ (docs/fixtures.md). A file that is not valid stops here
 python3 scripts/fixtures.py state --app-id "$APP_ID" --platform android || exit 1
+# A focused probe instead of the robot: .probe-engine in the repo root asks whether the engine answers on this phone.
+if [ -f .probe-engine ]; then
+  python3 scripts/android/probe_engine.py "$APP_ID" "$PERSONA"
+  CODE=$?
+  kill "$LOGCAT_PID" 2>/dev/null || true
+  pkill -f "adb logcat -v time" 2>/dev/null || true
+  exit $CODE
+fi
 # A focused probe instead of the robot: .probe-skills in the repo root runs one question and stops.
 if [ -f .probe-skills ]; then
   python3 scripts/android/probe_skills.py "$APP_ID" "$PERSONA"
