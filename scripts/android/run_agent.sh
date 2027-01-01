@@ -124,6 +124,11 @@ if [ -f .device-test ]; then
     adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
     adb exec-out screencap -p > "results/$PERSONA/20-$NAME.png" 2>/dev/null
     echo "$NAME finished: ${DONE:-no result line in 200 s}"
+    if [ -z "$DONE" ]; then
+      # an empty success was produced once: no result line means the run did not finish, and that is a failure
+      echo "$NAME: no result line in 200 s, so the run did not finish. Counted as a failure."
+      FAILED=1
+    fi
     grep -E "All tests passed|Some tests failed|\+[0-9]+ ?~?[0-9]* ?-[0-9]+" "results/$PERSONA/integration-test-$NAME.log" | tail -4
     grep -oE "\+[0-9]+( ~[0-9]+)?( -[0-9]+)?" "results/$PERSONA/integration-test-$NAME.log" | tail -1
     if grep -q "Some tests failed" "results/$PERSONA/integration-test-$NAME.log"; then FAILED=1; fi
