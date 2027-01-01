@@ -151,6 +151,13 @@ if [ -f .device-test ]; then
     export PATH="/tmp/flutter/bin:$PATH"
     # pgserver 0.1.4 ships wheels for Python 3.9 to 3.12 only, and the runner's default python3 is newer, so
     # dev_up.sh fails at "No matching distribution found for pgserver==0.1.4": give it a 3.12 to build the venv with
+    echo "== chat: python3 is $(python3 -V 2>&1) at $(command -v python3); /usr/bin has: $(ls /usr/bin/python3.* 2>/dev/null | xargs -n1 basename 2>/dev/null | tr '\n' ' ')"
+    # the image may ship only the newest python: ask for a 3.12 when the default is 3.13 or newer
+    if ! python3 -c 'import sys; sys.exit(0 if sys.version_info < (3, 13) else 1)' 2>/dev/null; then
+      sudo apt-get update -qq >/dev/null 2>&1 || true
+      sudo apt-get install -y -qq python3.12 python3.12-venv >/dev/null 2>&1 || echo "== chat: apt could not install python3.12"
+      echo "== chat: after apt, python3.12 is $(command -v python3.12 || echo missing)"
+    fi
     for v in python3.12 python3.11 python3.10; do
       if command -v "$v" >/dev/null 2>&1; then
         mkdir -p /tmp/pyshim && ln -sf "$(command -v "$v")" /tmp/pyshim/python3
