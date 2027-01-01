@@ -463,6 +463,21 @@ PYEOF
       echo "== benchmark finished: exit $BENCH"
       cat "results/$PERSONA/engine-benchmark.log" | tail -30
       grep -o 'BENCHMARK_RECORD .*' "results/$PERSONA/engine-benchmark.log" | head -1
+      # The script runs `flutter run --release`, and this app's release APK carries arm64-v8a only
+      # (mobile/android/app/build.gradle: abiFilters 'arm64-v8a'), so on an x86_64 emulator the installed app dies at
+      # launch - "Could not find 'libflutter.so'. Looked for: [x86_64, ...], but only found: []" (run 53192097772) -
+      # and no number is produced. The same entry point in a debug build does carry x86_64, so this measures the same
+      # native engine on the same phone; the Dart side is JIT in a debug build, so the number can read a little low.
+      # Labelled as such, and kept apart from the script's own output.
+      if ! grep -q 'BENCHMARK_RECORD' "results/$PERSONA/engine-benchmark.log" 2>/dev/null; then
+        echo "== benchmark: the script produced no record; retrying the same entry point in a debug build"
+        ( cd "$SRC/mobile" && PATH="/tmp/flutter/bin:$PATH" timeout 900 flutter run -d "$DEV" -t lib/benchmark_main.dart ) \
+          > "results/$PERSONA/engine-benchmark-debug.log" 2>&1
+        echo "== benchmark (debug build, same entry point) finished: exit $?"
+        grep -aoE 'BENCHMARK_RECORD .*|BENCHMARK_ERROR .*|BENCHMARK_FAILED .*' \
+          "results/$PERSONA/engine-benchmark-debug.log" | head -3
+        tail -5 "results/$PERSONA/engine-benchmark-debug.log"
+      fi
     else
       echo "== benchmark: no scripts/engine_benchmark_device.sh in this commit"
     fi
