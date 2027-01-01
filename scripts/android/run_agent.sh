@@ -143,10 +143,12 @@ if [ -f .device-test ]; then
     echo "probe install: $(tail -1 /tmp/install-probe.log)"
     adb logcat -c
     adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-    ( for i in $(seq 1 60); do sleep 4; adb exec-out screencap -p > "results/$PERSONA/probe-t$i.png" 2>/dev/null; done ) &
+    ( for i in $(seq 1 90); do sleep 4; adb exec-out screencap -p > "results/$PERSONA/probe-t$i.png" 2>/dev/null; done ) &
     SHOTSP=$!
     DONE=""
-    for i in $(seq 1 40); do
+    # the probe now walks three languages, each held on screen long enough to be photographed: 200 s was the old
+    # ceiling and the case is longer than that
+    for i in $(seq 1 64); do
       sleep 5
       if adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
@@ -222,7 +224,10 @@ if m in s and '10.0.2.2' not in s:
     p.write_text(s.replace(m, m + '\n        <domain includeSubdomains="false">10.0.2.2</domain>', 1))
 PYEOF
     fi
-    python3 "$SRC/scripts/ci_chat_peer.py" > "results/$PERSONA/chat-peer.log" 2>&1 &
+    # The peer's own deadline is 180 s, and it starts before the app is built: run 53130787605 spent 246 s in Gradle
+    # before the test even installed, so the peer gave up ("the app never sent the Arabic message") while the app's
+    # own server check passed a minute later. The peer waits for the whole job instead of for three minutes.
+    python3 "$SRC/scripts/ci_chat_peer.py" --timeout 1200 > "results/$PERSONA/chat-peer.log" 2>&1 &
     PEER=$!
     ( for i in $(seq 1 45); do sleep 10; adb exec-out screencap -p > "results/$PERSONA/20-chat-t$i.png" 2>/dev/null; done ) &
     SHOTS=$!
