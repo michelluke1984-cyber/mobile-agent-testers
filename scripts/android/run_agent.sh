@@ -149,6 +149,16 @@ if [ -f .device-test ]; then
         || { echo "== chat: the Flutter SDK could not be cloned"; tail -5 /tmp/flutter-clone.log; return 1; }
     fi
     export PATH="/tmp/flutter/bin:$PATH"
+    # pgserver 0.1.4 ships wheels for Python 3.9 to 3.12 only, and the runner's default python3 is newer, so
+    # dev_up.sh fails at "No matching distribution found for pgserver==0.1.4": give it a 3.12 to build the venv with
+    for v in python3.12 python3.11 python3.10; do
+      if command -v "$v" >/dev/null 2>&1; then
+        mkdir -p /tmp/pyshim && ln -sf "$(command -v "$v")" /tmp/pyshim/python3
+        export PATH="/tmp/pyshim:$PATH"
+        echo "== chat: the backend venv is built with $v (pgserver has no wheel for the runner's default python3)"
+        break
+      fi
+    done
     bash "$SRC/scripts/ci_backend.sh" --start >/tmp/ci-backend.log 2>&1 \
       || { echo "== chat: the backend did not start"; tail -25 /tmp/ci-backend.log; return 1; }
     SERVER=$(grep '^CHESS_SERVER=' /tmp/ci-backend.env | cut -d= -f2-)
