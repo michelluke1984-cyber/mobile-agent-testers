@@ -139,7 +139,11 @@ if [ -f .device-test ]; then
   chat_test() {
     SRC=/tmp/appsrc
     rm -rf "$SRC"; mkdir -p "$SRC"
-    tar xzf out/app-src.tgz -C "$SRC" 2>/dev/null || { echo "== chat: no app sources in the artifact (out/app-src.tgz)"; return 1; }
+    # upload-artifact flattens the folder it is given, so out/app-src.tgz arrives as app-src.tgz in the job root
+    SRC_TGZ=""
+    for c in app-src.tgz out/app-src.tgz; do [ -f "$c" ] && SRC_TGZ="$c" && break; done
+    [ -n "$SRC_TGZ" ] || { echo "== chat: no app sources in the artifact (looked for app-src.tgz and out/app-src.tgz)"; ls -l | head -20; return 1; }
+    tar xzf "$SRC_TGZ" -C "$SRC" || { echo "== chat: $SRC_TGZ did not unpack"; return 1; }
     if [ ! -x /tmp/flutter/bin/flutter ]; then
       git clone --depth 1 -b 3.27.4 https://github.com/flutter/flutter.git /tmp/flutter >/tmp/flutter-clone.log 2>&1 \
         || { echo "== chat: the Flutter SDK could not be cloned"; tail -5 /tmp/flutter-clone.log; return 1; }
