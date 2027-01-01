@@ -38,6 +38,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -165,6 +166,51 @@ def retry_delay(text, default=30.0):
         return default
 
 
+def start_pacer(home):
+    """A token bucket in front of the Gemini API (scripts/gemini_pacer.py), as a local TLS proxy.
+
+    The CLI sends one request per turn in bursts and a free key allows 5 to 15 a minute, so the provider answers
+    429 and the CLI gives up mid-run. The proxy holds each request until the bucket has a token, so the rate never
+    reaches the limit. It is started only when GEMINI_PACER=1, and a run that cannot start it goes on unpaced
+    rather than not at all.
+    """
+    try:
+        import mitmproxy  # noqa: F401
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "mitmproxy"], check=False)
+        try:
+            import mitmproxy  # noqa: F401
+        except ImportError:
+            print("gemini_agent: mitmproxy is not installable here, so the run goes unpaced", file=sys.stderr)
+            return None
+    confdir = home / "mitm"
+    confdir.mkdir(parents=True, exist_ok=True)
+    port = int(os.environ.get("GEMINI_PACER_PORT") or 8899)
+    cmd = [sys.executable, "-m", "mitmproxy.tools.main", "mitmdump", "-q", "--listen-host", "127.0.0.1",
+           "--listen-port", str(port), "--set", "confdir=%s" % confdir,
+           "-s", str(ROOT / "scripts" / "gemini_pacer.py")]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                            errors="replace", start_new_session=True)
+    ca = confdir / "mitmproxy-ca-cert.pem"
+    deadline = time.time() + 45
+    while time.time() < deadline and not ca.exists():
+        if proc.poll() is not None:
+            print("gemini_agent: the pacer proxy exited before it was ready: %s"
+                  % ((proc.stdout.read() or "")[-800:] if proc.stdout else ""), file=sys.stderr)
+            return None
+        time.sleep(0.5)
+    if not ca.exists():
+        _signal(proc, signal.SIGTERM)
+        print("gemini_agent: the pacer proxy did not write its CA in 45 s, so the run goes unpaced", file=sys.stderr)
+        return None
+    threading.Thread(target=_drain, args=(proc.stdout, []), daemon=True).start()
+    print("gemini_agent: the pacer proxy holds the request rate at %s a minute on port %d"
+          % (os.environ.get("GEMINI_PACER_RATE") or 12, port), file=sys.stderr)
+    return {"proc": proc, "env": {"HTTPS_PROXY": "http://127.0.0.1:%d" % port,
+                                  "HTTP_PROXY": "http://127.0.0.1:%d" % port,
+                                  "NODE_EXTRA_CA_CERTS": str(ca)}}
+
+
 def run(args, out=sys.stdout):
     gemini = shutil.which(args.gemini)
     if not gemini:
@@ -184,6 +230,7 @@ def run(args, out=sys.stdout):
     home = Path(tempfile.mkdtemp(prefix="gemini-home-"))
     events_file, signed_in, creds = None, None, home / ".gemini" / "oauth_creds.json"
     events, stopped, done, start = [], False, 0, time.time()
+    pacer = None
     try:
         events_file = open(args.events, "w", encoding="utf-8") if args.events else None
         (home / ".gemini").mkdir()
@@ -215,6 +262,10 @@ def run(args, out=sys.stdout):
         min_interval = float(os.environ.get("GEMINI_MIN_INTERVAL_S") or 5)
         chunk = int(os.environ.get("GEMINI_CHUNK_TURNS") or 6)
         max_retries = int(os.environ.get("GEMINI_MAX_RETRIES") or 4)
+        pacer = start_pacer(home) if os.environ.get("GEMINI_PACER") == "1" else None
+        if pacer:
+            env.update(pacer["env"])
+            chunk = 0   # the proxy paces every request, so the session is never cut to slow it down
         retries, code, err_text = 0, 0, ""
         resume = False
         while True:
@@ -282,6 +333,8 @@ def run(args, out=sys.stdout):
         out.write(json.dumps(result) + "\n")
         return result
     finally:
+        if pacer:
+            _signal(pacer["proc"], signal.SIGTERM)
         if events_file:
             events_file.close()
         # Gemini CLI may have refreshed the sign-in: keep the new one, the old one may no longer work
