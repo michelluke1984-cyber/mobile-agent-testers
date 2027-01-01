@@ -162,7 +162,7 @@ if [ -f .device-test ]; then
     # The probe walks several languages, holds each on screen to be photographed and plays a mate to the end: 200 s was
     # the old ceiling. The result line must be stamped at or after this launch, or it is the previous suite's (run
     # 53187941751 stopped the probe after two of its six cases and captured no ENGINE, MATE, TABSIZE or SCALE line).
-    for i in $(seq 1 100); do
+    for i in $(seq 1 150); do
       sleep 5
       adb logcat -d > "/tmp/lc-$NAME.txt" 2>/dev/null
       if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' "/tmp/lc-$NAME.txt" \
@@ -171,8 +171,8 @@ if [ -f .device-test ]; then
     kill $SHOTSP 2>/dev/null || true
     adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
     adb exec-out screencap -p > "results/$PERSONA/$NAME.png" 2>/dev/null
-    echo "$NAME finished: ${DONE:-no result line in 500 s}"
-    if [ -z "$DONE" ]; then echo "$NAME: no result line in 500 s, so the run did not finish."; FAILED=1; fi
+    echo "$NAME finished: ${DONE:-no result line in 750 s}"
+    if [ -z "$DONE" ]; then echo "$NAME: no result line in 750 s, so the run did not finish."; FAILED=1; fi
     # ENGINE FALLBACK is the app's own line when the loader falls back to Stockfish 11: it must be printed with the
     # rest, because a run that falls back is a failed run and not a footnote.
     grep -aE "PROBE|ENGINE FALLBACK|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
