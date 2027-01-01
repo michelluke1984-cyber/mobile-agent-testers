@@ -113,13 +113,16 @@ if [ -f .device-test ]; then
     echo "== $NAME apk: $(ls -l "$APK" | tr -s " ")"
     adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || adb install "$APK" >>/tmp/install-$NAME.log 2>&1
     echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
-    adb logcat -c
+    # A suite's result line can survive one clear (the previous test process is still writing as it exits), and the
+    # probe read the screens suite's "All tests passed" as its own: run 53183932904 printed 15 tests and not one PROBE
+    # line. Clear twice with a gap, and ignore a result line in the first 20 s.
+    adb logcat -c; sleep 2; adb logcat -c
     adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     DONE=""
     for i in $(seq 1 40); do
       sleep 5
       if [ $((i % 3)) -eq 0 ]; then adb exec-out screencap -p > "results/$PERSONA/20-$NAME-t$i.png" 2>/dev/null; fi
-      if adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
+      if [ "$i" -gt 4 ] && adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
     adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
     adb exec-out screencap -p > "results/$PERSONA/20-$NAME.png" 2>/dev/null
@@ -150,7 +153,7 @@ if [ -f .device-test ]; then
     # ceiling and the case is longer than that
     for i in $(seq 1 64); do
       sleep 5
-      if adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
+      if [ "$i" -gt 4 ] && adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
     kill $SHOTSP 2>/dev/null || true
     adb logcat -d > "results/$PERSONA/integration-test-probe.log" 2>&1
@@ -288,10 +291,9 @@ s = s.replace(pump, """    final live = LiveMatchClient(
 
 lang = "          appLanguage: 'ar',"
 assert lang in s, "the chat case no longer passes appLanguage: 'ar'"
-# Japanese this round, and NOTHING else supplied by the harness: the panel is mounted exactly as the app's play screen
-# mounts it (no 'strings'), so the words it draws are the app's own. If the app has not been fixed the panel is English
-# here, and that is the finding, not a harness gap to paper over.
-s = s.replace(lang, "          appLanguage: 'ja'," + """
+# The panel keeps the reader the case was written for ('ar'): the message-language assertions depend on the sender
+# being the Egyptian. Nothing else is supplied by the harness, so the words it draws are the app's own.
+s = s.replace(lang, lang + """
           incoming: live.events
               .where((event) => event is LiveChatMessage)
               .map((event) => ChatMessage.fromLive((event as LiveChatMessage).data, null)),""", 1)
@@ -378,6 +380,33 @@ s = s.replace(old_expect, new_expect, 1)
 close = """            'the correct outcome, and this case passes for that reason alone.');"""
 assert close in s, 'the reason text changed'
 s = s.replace(close, close + "\n    }", 1)
+
+ja_marker = "    final stored = await _stored();"
+assert ja_marker in s, 'the chat case no longer reads the stored rows'
+s = s.replace(ja_marker, """    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ChatPanel(
+          repository: HttpChessRepository(baseUrl: _server, token: _token),
+          matchId: _match,
+          appLanguage: 'ja',
+          incoming: live.events
+              .where((event) => event is LiveChatMessage)
+              .map((event) => ChatMessage.fromLive((event as LiveChatMessage).data, null)),
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(seconds: 1));
+    await _pumpUntil(tester, () => find.byKey(const Key('chat-input')).evaluate().isNotEmpty, seconds: 20);
+    final jaTexts = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((t) => (t.data ?? '').trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    print('PROBE CHATTEXTS_JA $jaTexts');
+    print('PROBE CHATENGLISH_JA '
+        '${jaTexts.where((t) => RegExp(r"^[A-Za-z][A-Za-z0-9 ,.!?'-]{2,}$").hasMatch(t)).toList()}');
+
+""" + ja_marker, 1)
 
 p.write_text(s)
 print('chat case: socket wired, translation held to the account mode, free account asked what it sees')
