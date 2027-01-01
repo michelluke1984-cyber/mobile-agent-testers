@@ -173,7 +173,9 @@ if [ -f .device-test ]; then
     adb exec-out screencap -p > "results/$PERSONA/$NAME.png" 2>/dev/null
     echo "$NAME finished: ${DONE:-no result line in 500 s}"
     if [ -z "$DONE" ]; then echo "$NAME: no result line in 500 s, so the run did not finish."; FAILED=1; fi
-    grep -aE "PROBE|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
+    # ENGINE FALLBACK is the app's own line when the loader falls back to Stockfish 11: it must be printed with the
+    # rest, because a run that falls back is a failed run and not a footnote.
+    grep -aE "PROBE|ENGINE FALLBACK|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
       | sed -e 's/^.*I flutter : //' | cut -c1-1100 | tail -120
   }
   # two_client_chat_test takes values that are made at run time (an account's token, a match id) and a Flutter
