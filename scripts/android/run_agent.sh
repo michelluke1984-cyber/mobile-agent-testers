@@ -226,6 +226,15 @@ PYEOF
     PEER=$!
     ( for i in $(seq 1 45); do sleep 10; adb exec-out screencap -p > "results/$PERSONA/20-chat-t$i.png" 2>/dev/null; done ) &
     SHOTS=$!
+    # The phone job's Gradle picks the runner's newest JDK (25, class file major 69) and assembleDebug dies with
+    # "BUG! exception in phase 'semantic analysis' ... Unsupported class file major version 69". The build job never
+    # sees it because it builds with the JDK its own step sets up. Pick a 17 here, and say what was on the machine.
+    echo "== chat: /usr/lib/jvm has: $(ls /usr/lib/jvm 2>/dev/null | tr '\n' ' ')"
+    for j in /usr/lib/jvm/temurin-17* /usr/lib/jvm/java-17* /usr/lib/jvm/*-17-* \
+             /usr/lib/jvm/temurin-21* /usr/lib/jvm/java-21* /usr/lib/jvm/*-21-*; do
+      if [ -x "$j/bin/java" ]; then export JAVA_HOME="$j"; break; fi
+    done
+    echo "== chat: JAVA_HOME=${JAVA_HOME:-unset} $( [ -n "${JAVA_HOME:-}" ] && "$JAVA_HOME/bin/java" -version 2>&1 | head -1 )"
     ( cd "$SRC/mobile" && flutter pub get >/tmp/pubget.log 2>&1 )
     DEV=$(adb devices | awk 'NR==2{print $1}')
     ( cd "$SRC/mobile" && flutter test integration_test/two_client_chat_test.dart -d "$DEV" \
