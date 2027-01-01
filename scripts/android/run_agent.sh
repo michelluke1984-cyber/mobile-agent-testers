@@ -133,6 +133,30 @@ if [ -f .device-test ]; then
     grep -oE "\+[0-9]+( ~[0-9]+)?( -[0-9]+)?" "results/$PERSONA/integration-test-$NAME.log" | tail -1
     if grep -q "Some tests failed" "results/$PERSONA/integration-test-$NAME.log"; then FAILED=1; fi
   }
+  # The academy probe, from inside the widget tree: the uiautomator dump never sees a Flutter key, and the tab it
+  # looked for by text was not on the shell either, so it reported "no academy tab" and produced nothing. This runs the
+  # probe case the build job adds to the app sources and prints every key and text the tree carries at each step.
+  probe_test() {
+    APK="integration-test-probe.apk"; NAME=probe
+    if [ ! -f "$APK" ]; then echo "== probe apk: MISSING ($APK)"; return 1; fi
+    adb install -r "$APK" >/tmp/install-probe.log 2>&1 || adb install "$APK" >>/tmp/install-probe.log 2>&1
+    echo "probe install: $(tail -1 /tmp/install-probe.log)"
+    adb logcat -c
+    adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+    ( for i in $(seq 1 60); do sleep 4; adb exec-out screencap -p > "results/$PERSONA/probe-t$i.png" 2>/dev/null; done ) &
+    SHOTSP=$!
+    DONE=""
+    for i in $(seq 1 40); do
+      sleep 5
+      if adb logcat -d | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
+    done
+    kill $SHOTSP 2>/dev/null || true
+    adb logcat -d > "results/$PERSONA/integration-test-probe.log" 2>&1
+    adb exec-out screencap -p > "results/$PERSONA/probe.png" 2>/dev/null
+    echo "probe finished: ${DONE:-no result line in 200 s}"
+    grep -aE "PROBE|All tests passed|Some tests failed" "results/$PERSONA/integration-test-probe.log" \
+      | sed -e 's/^.*I flutter : //' | cut -c1-1100 | tail -100
+  }
   # two_client_chat_test takes values that are made at run time (an account's token, a match id) and a Flutter
   # integration test takes them as --dart-define at build time: so this one case is built here, on the machine that
   # has the phone, instead of installed from the artifact. The backend and the American peer run in this job beside it.
@@ -151,21 +175,26 @@ if [ -f .device-test ]; then
     export PATH="/tmp/flutter/bin:$PATH"
     # pgserver 0.1.4 ships wheels for Python 3.9 to 3.12 only, and the runner's default python3 is newer, so
     # dev_up.sh fails at "No matching distribution found for pgserver==0.1.4": give it a 3.12 to build the venv with
-    echo "== chat: python3 is $(python3 -V 2>&1) at $(command -v python3); /usr/bin has: $(ls /usr/bin/python3.* 2>/dev/null | xargs -n1 basename 2>/dev/null | tr '\n' ' ')"
-    # the image may ship only the newest python: ask for a 3.12 when the default is 3.13 or newer
-    if ! python3 -c 'import sys; sys.exit(0 if sys.version_info < (3, 13) else 1)' 2>/dev/null; then
-      sudo apt-get update -qq >/dev/null 2>&1 || true
-      sudo apt-get install -y -qq python3.12 python3.12-venv >/dev/null 2>&1 || echo "== chat: apt could not install python3.12"
-      echo "== chat: after apt, python3.12 is $(command -v python3.12 || echo missing)"
-    fi
-    for v in python3.12 python3.11 python3.10; do
-      if command -v "$v" >/dev/null 2>&1; then
-        mkdir -p /tmp/pyshim && ln -sf "$(command -v "$v")" /tmp/pyshim/python3
-        export PATH="/tmp/pyshim:$PATH"
-        echo "== chat: the backend venv is built with $v (pgserver has no wheel for the runner's default python3)"
-        break
+    # The runner's python3 is 3.14 and apt has no 3.12 (run 53124567412: "apt could not install python3.12"). uv
+    # fetches a standalone CPython itself, so the venv exists before ci_backend.sh looks for it: that script only
+    # creates one in its pgserver fallback branch, and on this runner the PostgreSQL branch is the one that runs,
+    # which is why the backend died at "nohup: failed to run command '.venv/bin/python'".
+    echo "== chat: python3 is $(python3 -V 2>&1) at $(command -v python3)"
+    if [ ! -x "$SRC/.venv/bin/python" ]; then
+      if ! command -v uv >/dev/null 2>&1; then
+        curl -LsSf https://astral.sh/uv/install.sh >/tmp/uv-install.log 2>&1 || echo "== chat: uv could not be installed"
+        export PATH="$HOME/.local/bin:$PATH"
       fi
-    done
+      echo "== chat: uv is $(command -v uv || echo missing)"
+      if command -v uv >/dev/null 2>&1; then
+        ( cd "$SRC" && uv venv --python 3.12 --seed .venv ) >/tmp/uv-venv.log 2>&1 \
+          || { echo "== chat: uv venv failed"; tail -8 /tmp/uv-venv.log; }
+        ( cd "$SRC" && uv pip install --python .venv/bin/python -r requirements.txt \
+            -e packages/chess_core -e packages/analysis ) >/tmp/uv-pip.log 2>&1 \
+          || { echo "== chat: the backend dependencies did not install"; tail -15 /tmp/uv-pip.log; }
+      fi
+    fi
+    echo "== chat: venv python $( [ -x "$SRC/.venv/bin/python" ] && "$SRC/.venv/bin/python" -V 2>&1 || echo missing)"
     bash "$SRC/scripts/ci_backend.sh" --start >/tmp/ci-backend.log 2>&1 \
       || { echo "== chat: the backend did not start"; tail -25 /tmp/ci-backend.log; return 1; }
     SERVER=$(grep '^CHESS_SERVER=' /tmp/ci-backend.env | cut -d= -f2-)
@@ -207,8 +236,8 @@ PYEOF
   device_test integration-test-rows.apk rows
   device_test integration-test-screens.apk screens
   if [ -f .probe-academy ]; then
-    echo "== academy probe"
-    python3 scripts/android/probe_academy.py "$APP_ID" "$PERSONA" || true
+    echo "== academy probe (widget tree, from the probe case the build job adds)"
+    probe_test || echo "== academy probe: no probe apk in the artifact"
   fi
   chat_test || FAILED=1
   kill "$LOGCAT_PID" 2>/dev/null || true
