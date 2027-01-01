@@ -209,11 +209,25 @@ if [ -f .device-test ]; then
     echo "== chat: venv python $( [ -x "$SRC/.venv/bin/python" ] && "$SRC/.venv/bin/python" -V 2>&1 || echo missing)"
     bash "$SRC/scripts/ci_backend.sh" --start >/tmp/ci-backend.log 2>&1 \
       || { echo "== chat: the backend did not start"; tail -25 /tmp/ci-backend.log; return 1; }
+    # Two runs in a row died here without saying why: the peer got 401 "Invalid or expired token" on its first read
+    # while the case never even built (packageDebug failed after three 90-112 MB test APKs had been installed). Say
+    # what the tokens look like and what the server answers with each of them, and free the APKs the phone already
+    # has so Gradle has room for the debug build the chat case needs.
+    rm -f integration-test*.apk
+    echo "== chat: free space: $(df -h . | tail -1)"
+    echo "== chat: env keys: $(cut -d= -f1 /tmp/ci-backend.env | tr '\n' ' ')"
+    echo "== chat: token lengths: $(awk -F= '/_TOKEN=/{printf "%s=%d ", $1, length($2)}' /tmp/ci-backend.env)"
     SERVER=$(grep '^CHESS_SERVER=' /tmp/ci-backend.env | cut -d= -f2-)
     TOKEN=$(grep '^EGYPTIAN_TOKEN=' /tmp/ci-backend.env | cut -d= -f2-)
     MATCH=$(grep '^MATCH_ID=' /tmp/ci-backend.env | cut -d= -f2-)
     EMU_SERVER=${SERVER/127.0.0.1/10.0.2.2}
     echo "== chat: backend on $SERVER, the phone reaches it at $EMU_SERVER, match ${MATCH:0:8}..."
+    AMERICAN=$(grep '^AMERICAN_TOKEN=' /tmp/ci-backend.env | cut -d= -f2-)
+    for who in EGYPTIAN AMERICAN; do
+      t=$TOKEN; [ "$who" = AMERICAN ] && t=$AMERICAN
+      echo "== chat: $who reads the match chat: http $(curl -sS -o /dev/null -w '%{http_code}' \
+        -H "Authorization: Bearer $t" "$SERVER/api/v1/matches/$MATCH/chat")"
+    done
     CONF="$SRC/mobile/android/app/src/main/res/xml/network_security_config.xml"
     if [ -f "$CONF" ] && ! grep -q '10.0.2.2' "$CONF"; then
       python3 - "$CONF" <<'PYEOF'
@@ -285,6 +299,7 @@ PYEOF
     echo "== chat finished: exit $CHAT"
     tail -30 "results/$PERSONA/integration-test-chat.log"
     echo "== peer log:"; tail -8 "results/$PERSONA/chat-peer.log"
+    echo "== chat: backend log tail:"; tail -12 /tmp/ci-backend.log 2>/dev/null
     if [ $CHAT -ne 0 ]; then echo "== chat: the case did not pass, the log above says why"; return 1; fi
     return 0
   }
