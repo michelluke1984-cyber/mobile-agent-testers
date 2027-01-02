@@ -841,22 +841,29 @@ void main() {
     await tester.pumpWidget(ChessApp(apiBaseUrl: 'http://127.0.0.1:9'));
     await tester.pump(const Duration(seconds: 1));
     await _settle(tester, seconds: 4);
-    // A bounded walk, not scrollUntilVisible: that one scrolls for ever when the target is not in the tree, and says
-    // nothing about what it was looking for. Eight drags, then the line says what was not found.
+    // A bounded walk, not scrollUntilVisible: that one scrolls for ever when the target is not in the tree. And not
+    // "is it in the tree" either - the first version of this asked that, found the version line below the fold with
+    // no scroll at all, and called it reached (run 53281949469: found=true drags=0 rect top 1021 on a 712-high
+    // screen). Visible means the row's own rectangle is inside the screen after scrolling.
     final version = find.textContaining('v1.', skipOffstage: false);
+    final screen = tester.getSize(find.byType(MaterialApp).first);
     var drags = 0;
-    var found = version.evaluate().isNotEmpty;
-    while (!found && drags < 8) {
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    var visible = false;
+    Rect? rect;
+    while (!visible && drags < 10) {
+      if (version.evaluate().isNotEmpty) {
+        rect = tester.getRect(version.first);
+        visible = rect.top >= 0 && rect.bottom <= screen.height;
+        if (visible) break;
+      }
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -280));
       await tester.pump(const Duration(milliseconds: 400));
       await _settle(tester, seconds: 1);
       drags++;
-      found = version.evaluate().isNotEmpty;
     }
-    final rect = found ? '${tester.getRect(version.first)}' : 'none';
-    final screen = tester.getSize(find.byType(MaterialApp).first);
-    _say('PLAYSCROLL found=$found drags=$drags rect=$rect screen=${screen.width.toStringAsFixed(0)}x'
-        '${screen.height.toStringAsFixed(0)} looked_for="v1."');
+    if (version.evaluate().isNotEmpty) rect = tester.getRect(version.first);
+    _say('PLAYSCROLL visible=$visible drags=$drags rect=$rect '
+        'screen=${screen.width.toStringAsFixed(0)}x${screen.height.toStringAsFixed(0)} looked_for="v1."');
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('probe: every tab in Arabic, held for the pictures', (tester) async {
