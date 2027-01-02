@@ -21,6 +21,7 @@ import 'package:chess_app/src/screens/mate_screen.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -912,13 +913,19 @@ void main() {
     await tester.tap(start.first);
     await tester.pump(const Duration(milliseconds: 600));
     await _settle(tester, seconds: 3);
+    // The burst is 900 ms (victory_burst.dart: duration: 900 ms) and it starts the moment the game ends, so the last
+    // round's sampling began after it was already over and every tick read ".". The scheduler is slowed 8x here so the
+    // same 900 ms of animation takes 7.2 s of wall time: long enough to sample frame by frame, and long enough for the
+    // job's screenshots to land inside it.
+    timeDilation = 8.0;
+    addTearDown(() => timeDilation = 1.0);
     // fool's mate, in the app's own square semantics: f3, e5, g4, Qh4#
     for (final uci in const ['f2f3', 'e7e5', 'g2g4', 'd8h4']) {
       await tester.tap(_square(uci.substring(0, 2)));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.tap(_square(uci.substring(2, 4)));
       await tester.pump(const Duration(milliseconds: 700));
-      await _settle(tester, seconds: 1);
+      if (uci != 'd8h4') await _settle(tester, seconds: 1);
       _say('FIREWORKS played $uci');
     }
     final burst = find.byKey(const Key('victory-burst'), skipOffstage: false);
@@ -933,7 +940,7 @@ void main() {
     // taken at one second, which is exactly what the last round measured ("frames=false" at t=1s and no picture of
     // it). The frame clock is sampled every 100 ms from the moment of the mate: T means the app was still animating.
     final timeline = StringBuffer();
-    for (var i = 0; i < 60; i++) {
+    for (var i = 0; i < 120; i++) {
       timeline.write(tester.binding.hasScheduledFrame ? 'T' : '.');
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -978,7 +985,7 @@ void main() {
     _say('FIREWORKS reduced disableAnimations=$reduce burst=${burst.evaluate().length} '
         'review=${review.evaluate().length}');
     final reducedTimeline = StringBuffer();
-    for (var i = 0; i < 60; i++) {
+    for (var i = 0; i < 120; i++) {
       reducedTimeline.write(tester.binding.hasScheduledFrame ? 'T' : '.');
       await tester.pump(const Duration(milliseconds: 100));
     }
