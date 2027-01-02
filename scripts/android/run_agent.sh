@@ -285,7 +285,14 @@ PYEOF
     # own server check passed a minute later. The peer waits for the whole job instead of for three minutes.
     python3 "$SRC/scripts/ci_chat_peer.py" --timeout 1200 > "results/$PERSONA/chat-peer.log" 2>&1 &
     PEER=$!
-    ( for i in $(seq 1 45); do sleep 10; adb exec-out screencap -p > "results/$PERSONA/20-chat-t$i.png" 2>/dev/null; done ) &
+    # Only frames where this app owns the screen: a screenshot of the launcher proves nothing about the app, and the
+    # last round's chat folder was 42 launcher shots because the loop spent its frames on the Gradle build.
+    ( kept=0; for i in $(seq 1 150); do sleep 5
+        if adb shell dumpsys window 2>/dev/null | grep -qE "mCurrentFocus.*$APP_ID"; then
+          kept=$((kept+1))
+          adb exec-out screencap -p > "results/$PERSONA/20-chat-t$kept.png" 2>/dev/null
+        fi
+      done ) &
     SHOTS=$!
     # The phone job's Gradle picks the runner's newest JDK (25, class file major 69) and assembleDebug dies with
     # "BUG! exception in phase 'semantic analysis' ... Unsupported class file major version 69". The build job never
@@ -464,6 +471,7 @@ PYEOF
       CHAT=$?
     fi
     kill $SHOTS 2>/dev/null || true
+    echo "== chat screenshots: $(ls results/$PERSONA/20-chat-t*.png 2>/dev/null | wc -l) frames with the app on screen"
     wait $PEER 2>/dev/null || true
     bash "$SRC/scripts/ci_backend.sh" --stop >/dev/null 2>&1 || true
     adb exec-out screencap -p > "results/$PERSONA/20-chat.png" 2>/dev/null
@@ -490,6 +498,19 @@ PYEOF
       # native engine on the same phone; the Dart side is JIT in a debug build, so the number can read a little low.
       # Labelled as such, and kept apart from the script's own output.
       if ! grep -q 'BENCHMARK_RECORD' "results/$PERSONA/engine-benchmark.log" 2>/dev/null; then
+        # the release build the app's gradle makes is arm64 only; ask flutter for x86_64 explicitly and keep its
+        # own words, so "release cannot run here" is a printed fact and not this job's opinion
+        echo "== benchmark: no record from the script; asking for a release build on x86_64"
+        ( cd "$SRC/mobile" && PATH="/tmp/flutter/bin:$PATH" timeout 900 \
+            flutter run -d "$DEV" --release --target-platform android-x64 -t lib/benchmark_main.dart ) \
+          > "results/$PERSONA/engine-benchmark-release-x64.log" 2>&1
+        echo "== benchmark (release, android-x64) finished: exit $?"
+        grep -aoE 'BENCHMARK_RECORD .*|MissingLibraryException.*|Could not find .libflutter.so..*' \
+          "results/$PERSONA/engine-benchmark-release-x64.log" | head -3
+        tail -3 "results/$PERSONA/engine-benchmark-release-x64.log"
+      fi
+      if ! grep -q 'BENCHMARK_RECORD' "results/$PERSONA/engine-benchmark.log" 2>/dev/null \
+         && ! grep -q 'BENCHMARK_RECORD' "results/$PERSONA/engine-benchmark-release-x64.log" 2>/dev/null; then
         echo "== benchmark: the script produced no record; retrying the same entry point in a debug build"
         ( cd "$SRC/mobile" && PATH="/tmp/flutter/bin:$PATH" timeout 900 flutter run -d "$DEV" -t lib/benchmark_main.dart ) \
           > "results/$PERSONA/engine-benchmark-debug.log" 2>&1
