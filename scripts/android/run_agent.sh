@@ -638,6 +638,18 @@ PYEOF
   }
   # The published server sleeps after a few minutes idle on the free plan, and a cold server measures its own cold
   # start instead of the app. Wake it, time the wake, and print both: the seconds are a number the plan needs.
+  # A probe-only round: the build produced one harness (integration-test-probe.apk) and none of the suites, so the
+  # round runs the probe passes and nothing else. A missing suite APK is otherwise a broken build and must fail, which
+  # is why this is decided by the artifact set and not by a marker someone has to remember to add.
+  if [ -f integration-test-probe.apk ] && [ ! -f integration-test-rows.apk ] && [ ! -f integration-test-screens.apk ]; then
+    echo "== probe-only round: one harness built, so only the probe passes run (no server, no suites)"
+    probe_test integration-test-probe.apk probe || echo "== probe: did not run"
+    probe_test integration-test-probe.apk probe_reduced reduced || echo "== reduced-motion probe did not run"
+    probe_test integration-test-probe.apk probe100 "" 1.0 || echo "== the 100% probe did not run"
+    kill "$LOGCAT_PID" 2>/dev/null || true
+    pkill -f "adb logcat -v time" 2>/dev/null || true
+    exit $FAILED
+  fi
   SERVER_URL="${SERVER_URL:-https://chess-platform-production-5a1bcb75.up.railway.app}"
   WAKE_START=$(date +%s); CODE=000
   for i in $(seq 1 24); do
