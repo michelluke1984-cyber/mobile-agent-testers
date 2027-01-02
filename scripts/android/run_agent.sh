@@ -159,7 +159,7 @@ if [ -f .device-test ]; then
   # looked for by text was not on the shell either, so it reported "no academy tab" and produced nothing. This runs the
   # probe case the build job adds to the app sources and prints every key and text the tree carries at each step.
   probe_test() {
-    APK="${1:-integration-test-probe.apk}"; NAME="${2:-probe}"; REDUCED="${3:-}"
+    APK="${1:-integration-test-probe.apk}"; NAME="${2:-probe}"; REDUCED="${3:-}"; SCALE="${4:-1.5}"
     if [ ! -f "$APK" ]; then echo "== $NAME apk: MISSING ($APK)"; return 1; fi
     # The reduce-motion case needs the phone's own switch, and the switch cannot be flipped while a test is running:
     # so the same probe runs a second time with the animations off, and the case prints disableAnimations either way.
@@ -173,8 +173,8 @@ if [ -f .device-test ]; then
     # font scale is the setting a player actually changes. The step runs on that phone and puts the device back after.
     ORIG_SCALE="$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r')"
     adb shell wm density 480 >/dev/null 2>&1 || true
-    adb shell settings put system font_scale 1.5 >/dev/null 2>&1 || true
-    echo "== $NAME screen: $(adb shell wm size 2>/dev/null | tr -d '\r') $(adb shell wm density 2>/dev/null | tr -d '\r') font_scale=$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r')"
+    adb shell settings put system font_scale "$SCALE" >/dev/null 2>&1 || true
+    echo "== $NAME screen: $(adb shell wm size 2>/dev/null | tr -d '\r') | $(adb shell wm density 2>/dev/null | tr '\n' ' ' | tr -d '\r') | font_scale=$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r')"
     timeout 300 adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || timeout 300 adb install "$APK" >>/tmp/install-$NAME.log 2>&1
     echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
     adb logcat -c; sleep 2; adb logcat -c
@@ -654,6 +654,10 @@ PYEOF
     # the same case with the phone's animations off: the victory burst must draw nothing there
     echo "== fireworks probe under the phone's reduce-motion switch"
     probe_test integration-test-probe.apk probe_reduced reduced || echo "== reduced-motion probe did not run"
+    # The owner asked for the same screen at 100% and at 150% on a 360 dp phone, to settle a layout question with a
+    # measurement instead of an impression: the same probe, a third time, at the phone's normal text size.
+    echo "== the same probe at 100% text on 360 dp, for the comparison picture"
+    probe_test integration-test-probe.apk probe100 "" 1.0 || echo "== the 100% probe did not run"
   fi
   chat_test || FAILED=1
   kill "$LOGCAT_PID" 2>/dev/null || true
