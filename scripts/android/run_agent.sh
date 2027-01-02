@@ -143,6 +143,10 @@ if [ -f .device-test ]; then
     grep -E "All tests passed|Some tests failed|\+[0-9]+ ?~?[0-9]* ?-[0-9]+" "results/$PERSONA/integration-test-$NAME.log" | tail -4
     grep -oE "\+[0-9]+( ~[0-9]+)?( -[0-9]+)?" "results/$PERSONA/integration-test-$NAME.log" | tail -1
     if grep -q "Some tests failed" "results/$PERSONA/integration-test-$NAME.log"; then FAILED=1; fi
+    # Each of these APKs is now ~127 MB (16.1 for two ABIs), and four of them installed at once filled the emulator:
+    # run 53238049420 lost the device at 03:04:07Z (adb printed "- waiting for device -") and sat until its cap. One
+    # at a time is enough.
+    adb uninstall "$APP_ID" >/dev/null 2>&1 || true
   }
   # The academy probe, from inside the widget tree: the uiautomator dump never sees a Flutter key, and the tab it
   # looked for by text was not on the shell either, so it reported "no academy tab" and produced nothing. This runs the
@@ -177,6 +181,7 @@ if [ -f .device-test ]; then
     # rest, because a run that falls back is a failed run and not a footnote.
     grep -aE "PROBE|ENGINE FALLBACK|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
       | sed -e 's/^.*I flutter : //' | cut -c1-1100 | tail -120
+    adb uninstall "$APP_ID" >/dev/null 2>&1 || true
   }
   # two_client_chat_test takes values that are made at run time (an account's token, a match id) and a Flutter
   # integration test takes them as --dart-define at build time: so this one case is built here, on the machine that
