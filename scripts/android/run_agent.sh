@@ -161,6 +161,12 @@ if [ -f .device-test ]; then
   probe_test() {
     APK="${1:-integration-test-probe.apk}"; NAME="${2:-probe}"
     if [ ! -f "$APK" ]; then echo "== $NAME apk: MISSING ($APK)"; return 1; fi
+    # The owner's two reports are about a 360 dp phone at 150% text: 1080 px at 480 dpi is 360 dp wide, and the system
+    # font scale is the setting a player actually changes. The step runs on that phone and puts the device back after.
+    ORIG_SCALE="$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r')"
+    adb shell wm density 480 >/dev/null 2>&1 || true
+    adb shell settings put system font_scale 1.5 >/dev/null 2>&1 || true
+    echo "== $NAME screen: $(adb shell wm size 2>/dev/null | tr -d '\r') $(adb shell wm density 2>/dev/null | tr -d '\r') font_scale=$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r')"
     timeout 300 adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || timeout 300 adb install "$APK" >>/tmp/install-$NAME.log 2>&1
     echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
     adb logcat -c; sleep 2; adb logcat -c
@@ -188,6 +194,8 @@ if [ -f .device-test ]; then
     kill $SHOTSP 2>/dev/null || true
     adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
     adb exec-out screencap -p > "results/$PERSONA/$NAME.png" 2>/dev/null
+    adb shell wm density reset >/dev/null 2>&1 || true
+    adb shell settings put system font_scale "${ORIG_SCALE:-1.0}" >/dev/null 2>&1 || true
     echo "$NAME finished: ${DONE:-no result line in 750 s}"
     if [ -z "$DONE" ]; then echo "$NAME: no result line in 750 s, so the run did not finish."; FAILED=1; fi
     # ENGINE FALLBACK is the app's own line when the loader falls back to Stockfish 11: it must be printed with the
