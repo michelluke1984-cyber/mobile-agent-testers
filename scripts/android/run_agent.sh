@@ -159,8 +159,16 @@ if [ -f .device-test ]; then
   # looked for by text was not on the shell either, so it reported "no academy tab" and produced nothing. This runs the
   # probe case the build job adds to the app sources and prints every key and text the tree carries at each step.
   probe_test() {
-    APK="${1:-integration-test-probe.apk}"; NAME="${2:-probe}"
+    APK="${1:-integration-test-probe.apk}"; NAME="${2:-probe}"; REDUCED="${3:-}"
     if [ ! -f "$APK" ]; then echo "== $NAME apk: MISSING ($APK)"; return 1; fi
+    # The reduce-motion case needs the phone's own switch, and the switch cannot be flipped while a test is running:
+    # so the same probe runs a second time with the animations off, and the case prints disableAnimations either way.
+    if [ -n "$REDUCED" ]; then
+      adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+      adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+      adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+      echo "== $NAME: animator_duration_scale=$(adb shell settings get global animator_duration_scale 2>/dev/null | tr -d '\r')"
+    fi
     # The owner's two reports are about a 360 dp phone at 150% text: 1080 px at 480 dpi is 360 dp wide, and the system
     # font scale is the setting a player actually changes. The step runs on that phone and puts the device back after.
     ORIG_SCALE="$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r')"
@@ -196,6 +204,11 @@ if [ -f .device-test ]; then
     adb exec-out screencap -p > "results/$PERSONA/$NAME.png" 2>/dev/null
     adb shell wm density reset >/dev/null 2>&1 || true
     adb shell settings put system font_scale "${ORIG_SCALE:-1.0}" >/dev/null 2>&1 || true
+    if [ -n "$REDUCED" ]; then
+      adb shell settings put global animator_duration_scale 1 >/dev/null 2>&1 || true
+      adb shell settings put global transition_animation_scale 1 >/dev/null 2>&1 || true
+      adb shell settings put global window_animation_scale 1 >/dev/null 2>&1 || true
+    fi
     echo "$NAME finished: ${DONE:-no result line in 750 s}"
     if [ -z "$DONE" ]; then echo "$NAME: no result line in 750 s, so the run did not finish."; FAILED=1; fi
     # ENGINE FALLBACK is the app's own line when the loader falls back to Stockfish 11: it must be printed with the
@@ -638,6 +651,9 @@ PYEOF
     else
       echo "== engine probe: no integration-test-probe16.apk in the artifact (16.1 was not built for x86_64)"
     fi
+    # the same case with the phone's animations off: the victory burst must draw nothing there
+    echo "== fireworks probe under the phone's reduce-motion switch"
+    probe_test integration-test-probe.apk probe_reduced reduced || echo "== reduced-motion probe did not run"
   fi
   chat_test || FAILED=1
   kill "$LOGCAT_PID" 2>/dev/null || true
