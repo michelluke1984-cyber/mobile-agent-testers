@@ -111,11 +111,12 @@ if [ -f .device-test ]; then
     APK="$1"; NAME="$2"
     if [ ! -f "$APK" ]; then echo "== $NAME apk: MISSING ($APK)"; FAILED=1; return 1; fi
     echo "== $NAME apk: $(ls -l "$APK" | tr -s " ")"
-    adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || adb install "$APK" >>/tmp/install-$NAME.log 2>&1
+    timeout 300 adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || timeout 300 adb install "$APK" >>/tmp/install-$NAME.log 2>&1
     echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
     # A suite's result line can survive one clear (the previous test process is still writing as it exits), and the
     # probe read the screens suite's "All tests passed" as its own: run 53183932904 printed 15 tests and not one PROBE
     # line. Clear twice with a gap, and ignore a result line in the first 20 s.
+    device_alive() { timeout 30 adb get-state >/dev/null 2>&1; }
     adb logcat -c; sleep 2; adb logcat -c
     # Counting seconds is not enough: the previous suite's process keeps writing for a moment after the clear, so its
     # "All tests passed" survives into this run's buffer and a loop that only waits 20 s reads it as this suite's
@@ -128,11 +129,17 @@ if [ -f .device-test ]; then
     for i in $(seq 1 40); do
       sleep 5
       if [ $((i % 3)) -eq 0 ]; then adb exec-out screencap -p > "results/$PERSONA/20-$NAME-t$i.png" 2>/dev/null; fi
-      adb logcat -d > "/tmp/lc-$NAME.txt" 2>/dev/null
+      timeout 120 adb logcat -d > "/tmp/lc-$NAME.txt" 2>/dev/null
+      if ! device_alive; then
+        # run 53238049420 lost the emulator at 03:04:07Z and the step sat until its 120-minute cap
+        echo "$NAME: the device is gone at $(date -u +%H:%M:%S) - failing the step now instead of waiting"
+        FAILED=1
+        return 1
+      fi
       if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' "/tmp/lc-$NAME.txt" \
            | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
-    adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
+    timeout 120 adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
     adb exec-out screencap -p > "results/$PERSONA/20-$NAME.png" 2>/dev/null
     echo "$NAME finished: ${DONE:-no result line in 200 s}"
     if [ -z "$DONE" ]; then
@@ -154,7 +161,7 @@ if [ -f .device-test ]; then
   probe_test() {
     APK="${1:-integration-test-probe.apk}"; NAME="${2:-probe}"
     if [ ! -f "$APK" ]; then echo "== $NAME apk: MISSING ($APK)"; return 1; fi
-    adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || adb install "$APK" >>/tmp/install-$NAME.log 2>&1
+    timeout 300 adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || timeout 300 adb install "$APK" >>/tmp/install-$NAME.log 2>&1
     echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
     adb logcat -c; sleep 2; adb logcat -c
     START_TS="$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')"
@@ -168,7 +175,13 @@ if [ -f .device-test ]; then
     # 53187941751 stopped the probe after two of its six cases and captured no ENGINE, MATE, TABSIZE or SCALE line).
     for i in $(seq 1 150); do
       sleep 5
-      adb logcat -d > "/tmp/lc-$NAME.txt" 2>/dev/null
+      timeout 120 adb logcat -d > "/tmp/lc-$NAME.txt" 2>/dev/null
+      if ! device_alive; then
+        echo "$NAME: the device is gone at $(date -u +%H:%M:%S) - failing the step now instead of waiting"
+        FAILED=1
+        kill $SHOTSP 2>/dev/null || true
+        return 1
+      fi
       if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' "/tmp/lc-$NAME.txt" \
            | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
@@ -179,7 +192,7 @@ if [ -f .device-test ]; then
     if [ -z "$DONE" ]; then echo "$NAME: no result line in 750 s, so the run did not finish."; FAILED=1; fi
     # ENGINE FALLBACK is the app's own line when the loader falls back to Stockfish 11: it must be printed with the
     # rest, because a run that falls back is a failed run and not a footnote.
-    grep -aE "PROBE|ENGINE FALLBACK|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
+    grep -aE "PROBE|ENGINE RUNNING|ENGINE FALLBACK|ENGINE REJECTED|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
       | sed -e 's/^.*I flutter : //' | cut -c1-1100 | tail -120
     adb uninstall "$APP_ID" >/dev/null 2>&1 || true
   }
