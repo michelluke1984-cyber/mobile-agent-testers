@@ -213,7 +213,7 @@ if [ -f .device-test ]; then
     if [ -z "$DONE" ]; then echo "$NAME: no result line in 750 s, so the run did not finish."; FAILED=1; fi
     # ENGINE FALLBACK is the app's own line when the loader falls back to Stockfish 11: it must be printed with the
     # rest, because a run that falls back is a failed run and not a footnote.
-    grep -aE "PROBE|ENGINE RUNNING|ENGINE FALLBACK|ENGINE REJECTED|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
+    grep -aE "PROBE|ENGINE START|ENGINE RUNNING|ENGINE FALLBACK|ENGINE REJECTED|All tests passed|Some tests failed" "results/$PERSONA/integration-test-$NAME.log" \
       | sed -e 's/^.*I flutter : //' | cut -c1-1100 | tail -120
     adb uninstall "$APP_ID" >/dev/null 2>&1 || true
   }
