@@ -602,8 +602,21 @@ PYEOF
       tail -40 "results/$PERSONA/live-script.log" 2>/dev/null
     fi
   }
+  # The published server sleeps after a few minutes idle on the free plan, and a cold server measures its own cold
+  # start instead of the app. Wake it, time the wake, and print both: the seconds are a number the plan needs.
+  SERVER_URL="${SERVER_URL:-https://chess-platform-production-5a1bcb75.up.railway.app}"
+  WAKE_START=$(date +%s); CODE=000
+  for i in $(seq 1 24); do
+    CODE=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$SERVER_URL/healthz" 2>/dev/null || echo 000)
+    [ "$CODE" = "200" ] && break
+    sleep 5
+  done
+  echo "== server: $SERVER_URL/healthz -> $CODE after $(( $(date +%s) - WAKE_START ))s (attempt ${i})"
   device_test integration-test.apk app
   device_test integration-test-rows.apk rows
+  # The ten server cases by name, as they ran: a count of "+5 ~10" says nothing about which row is still untested.
+  echo "== rows: the cases the suite reported"
+  grep -aoE "(C[0-9]+): [^\"]{0,80}" "results/$PERSONA/integration-test-rows.log" 2>/dev/null | sort -u | head -30
   device_test integration-test-screens.apk screens
   # Opt-in only: `.live-match` in the repo root runs the live case. Every run since this step was added has sat in the
   # job until its 120-minute cap (53215769096 was cancelled at exactly 01:33:44Z, 120 minutes after its job started),
