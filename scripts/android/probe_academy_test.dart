@@ -929,7 +929,16 @@ void main() {
     _say('FIREWORKS mate review=${review.evaluate().length} burst=${burst.evaluate().length} '
         'burst_rect=${rectOf(burst)} board_rect=${rectOf(board)} review_rect=${rectOf(review)} '
         'disableAnimations=$reduce');
-    // once or for ever: the burst and the frame clock, sampled
+    // Once or for ever, and whether it draws at all: a burst that lasts less than a second is invisible to a sample
+    // taken at one second, which is exactly what the last round measured ("frames=false" at t=1s and no picture of
+    // it). The frame clock is sampled every 100 ms from the moment of the mate: T means the app was still animating.
+    final timeline = StringBuffer();
+    for (var i = 0; i < 60; i++) {
+      timeline.write(tester.binding.hasScheduledFrame ? 'T' : '.');
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    _say('FIREWORKS timeline=${timeline.toString()} '
+        'burst=${find.byKey(const Key("victory-burst"), skipOffstage: false).evaluate().length}');
     for (final s in const [1, 2, 4, 7, 10]) {
       await tester.pump(const Duration(seconds: 1));
       await _settle(tester, seconds: 1);
@@ -968,6 +977,12 @@ void main() {
     final review = find.byKey(const Key('review-offline-game'), skipOffstage: false);
     _say('FIREWORKS reduced disableAnimations=$reduce burst=${burst.evaluate().length} '
         'review=${review.evaluate().length}');
+    final reducedTimeline = StringBuffer();
+    for (var i = 0; i < 60; i++) {
+      reducedTimeline.write(tester.binding.hasScheduledFrame ? 'T' : '.');
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    _say('FIREWORKS reduced timeline=${reducedTimeline.toString()}');
     for (var s = 0; s < 16; s++) {
       await tester.pump(const Duration(milliseconds: 250));
       await Future<void>.delayed(const Duration(milliseconds: 250));
