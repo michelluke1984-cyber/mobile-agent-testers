@@ -122,11 +122,14 @@ if [ -f .device-test ]; then
     # "All tests passed" survives into this run's buffer and a loop that only waits 20 s reads it as this suite's
     # result (run 53183932904 did exactly that). Take the phone's own clock at launch and drop every line stamped
     # before it, so the result line that ends the loop belongs to the suite that was just installed.
-    START_TS="$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')"
+    # No space in the format: adb shell joins its arguments with spaces, so '+%m-%d %H:%M:%S.000' reached the phone as
+    # two arguments and the clock came back as the date alone (run 53306943877 printed "rows launched at 01-02"), which
+    # made every timestamp comparison below meaningless. A 'T' keeps it one word, and the awk compares the same shape.
+    START_TS="$(adb shell date '+%m-%dT%H:%M:%S.000' | tr -d '\r')"
     echo "$NAME launched at $START_TS"
     adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     DONE=""
-    for i in $(seq 1 40); do
+    for i in $(seq 1 60); do
       sleep 5
       if [ $((i % 3)) -eq 0 ]; then adb exec-out screencap -p > "results/$PERSONA/20-$NAME-t$i.png" 2>/dev/null; fi
       timeout 120 adb logcat -d > "/tmp/lc-$NAME.txt" 2>/dev/null
@@ -136,15 +139,20 @@ if [ -f .device-test ]; then
         FAILED=1
         return 1
       fi
-      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' "/tmp/lc-$NAME.txt" \
+      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1"T"$2) >= s' "/tmp/lc-$NAME.txt" \
            | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
     timeout 120 adb logcat -d > "results/$PERSONA/integration-test-$NAME.log" 2>&1
     adb exec-out screencap -p > "results/$PERSONA/20-$NAME.png" 2>/dev/null
-    echo "$NAME finished: ${DONE:-no result line in 200 s}"
+    # Second chance on the saved log: the loop above can miss a result line that is in the buffer (a slow adb dump, a
+    # sample that fell between two writes), and a suite that passed must not be counted as a failure. Same clock gate,
+    # so a stale line from the previous suite still cannot pass.
+    if [ -z "$DONE" ] && awk -v s="$START_TS" 'length($2)==12 && ($1"T"$2) >= s' "results/$PERSONA/integration-test-$NAME.log" \
+         | grep -qE "All tests passed|Some tests failed"; then DONE="yes (from the saved log)"; fi
+    echo "$NAME finished: ${DONE:-no result line in 300 s}"
     if [ -z "$DONE" ]; then
       # an empty success was produced once: no result line means the run did not finish, and that is a failure
-      echo "$NAME: no result line in 200 s, so the run did not finish. Counted as a failure."
+      echo "$NAME: no result line in 300 s, so the run did not finish. Counted as a failure."
       FAILED=1
     fi
     grep -E "All tests passed|Some tests failed|\+[0-9]+ ?~?[0-9]* ?-[0-9]+" "results/$PERSONA/integration-test-$NAME.log" | tail -4
@@ -185,7 +193,7 @@ if [ -f .device-test ]; then
     timeout 300 adb install -r "$APK" >/tmp/install-$NAME.log 2>&1 || timeout 300 adb install "$APK" >>/tmp/install-$NAME.log 2>&1
     echo "$NAME install: $(tail -1 /tmp/install-$NAME.log)"
     adb logcat -c; sleep 2; adb logcat -c
-    START_TS="$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')"
+    START_TS="$(adb shell date '+%m-%dT%H:%M:%S.000' | tr -d '\r')"
     echo "$NAME launched at $START_TS"
     adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     ( for i in $(seq 1 120); do sleep 4; adb exec-out screencap -p > "results/$PERSONA/$NAME-t$i.png" 2>/dev/null; done ) &
@@ -203,7 +211,7 @@ if [ -f .device-test ]; then
         kill $SHOTSP 2>/dev/null || true
         return 1
       fi
-      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' "/tmp/lc-$NAME.txt" \
+      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1"T"$2) >= s' "/tmp/lc-$NAME.txt" \
            | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
     kill $SHOTSP 2>/dev/null || true
@@ -571,7 +579,7 @@ PYEOF
     echo "live install: $(tail -1 /tmp/install-live.log)"
     stamp "installed"
     adb logcat -c; sleep 2; adb logcat -c
-    START_TS="$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')"
+    START_TS="$(adb shell date '+%m-%dT%H:%M:%S.000' | tr -d '\r')"
     echo "live launched at $START_TS"
     adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     ( for i in $(seq 1 200); do sleep 4; adb exec-out screencap -p > "results/$PERSONA/live-t$i.png" 2>/dev/null; done ) &
@@ -600,7 +608,7 @@ PYEOF
     for i in $(seq 1 150); do
       sleep 5
       adb logcat -d > /tmp/lc-live.txt 2>/dev/null
-      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1" "$2) >= s' /tmp/lc-live.txt \
+      if [ "$i" -gt 2 ] && awk -v s="$START_TS" 'length($2)==12 && ($1"T"$2) >= s' /tmp/lc-live.txt \
            | grep -qE "All tests passed|Some tests failed"; then DONE="yes"; break; fi
     done
     kill $SHOTSL 2>/dev/null || true
