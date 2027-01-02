@@ -731,21 +731,38 @@ void main() {
     final stderr = engine.lastStderr.replaceAll('\n', ' / ');
     _say('ENGINE-VERSION path=$path handshake="$handshake" stderr="$stderr"');
     _say('ENGINE-MOVE fen="$fen" bestmove=$move legal=$legal legal_count=$legalCount crash=$crash');
-    // Which library the process actually mapped, read from the running process itself: the APK carries two engines
-    // (libstockfish.so and libstockfish11.so), and a name in a build log is not evidence of which one is loaded.
-    // /proc/self/maps is the process's own map, so this is the app's answer about itself.
-    var mapped = <String>[];
+    // Which library is actually running, read from the running system: the engine is a separate process, so its
+    // library is not in this app's own maps (run 53291006919 printed mapped=[] for exactly that reason). This walks
+    // /proc for the engine's own process, names the file it was started from, and reads that process's maps.
+    final procs = <String>[];
+    final mapped = <String>[];
     try {
-      final maps = await File('/proc/self/maps').readAsLines();
-      mapped = maps
-          .where((line) => line.contains('libstockfish') || line.contains('libfairy'))
-          .map((line) => line.split(' ').last.trim())
-          .toSet()
-          .toList();
+      for (final entry in Directory('/proc').listSync()) {
+        final pid = entry.path.split('/').last;
+        if (int.tryParse(pid) == null) continue;
+        String cmd = '';
+        try {
+          cmd = File('/proc/$pid/cmdline').readAsStringSync().replaceAll('\u0000', ' ').trim();
+        } catch (_) {
+          continue;
+        }
+        if (!cmd.contains('libstockfish') && !cmd.contains('libfairy')) continue;
+        procs.add('$pid:$cmd');
+        try {
+          for (final line in File('/proc/$pid/maps').readAsLinesSync()) {
+            if (line.contains('libstockfish') || line.contains('libfairy')) {
+              mapped.add('$pid ${line.split(' ').last.trim()}');
+            }
+          }
+        } catch (error) {
+          mapped.add('$pid maps unreadable: $error');
+        }
+      }
     } catch (error) {
-      mapped = ['could not read /proc/self/maps: $error'];
+      procs.add('could not read /proc: $error');
     }
-    _say('ENGINE-MAPS mapped=$mapped');
+    _say('ENGINE-PROC pids=$procs');
+    _say('ENGINE-MAPS mapped=${mapped.toSet().toList()}');
     // The other configuration, on purpose and labelled: the engine handed the net asset the tree used to ship.
     // Nothing in the app does this; the line exists so a future round can see which of the two the engine refuses
     // instead of guessing from a crash. 1938227 removed the asset, so on this tree the line says so and stops.

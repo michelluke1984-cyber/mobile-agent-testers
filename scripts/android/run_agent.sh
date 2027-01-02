@@ -163,12 +163,19 @@ if [ -f .device-test ]; then
     if [ ! -f "$APK" ]; then echo "== $NAME apk: MISSING ($APK)"; return 1; fi
     # The reduce-motion case needs the phone's own switch, and the switch cannot be flipped while a test is running:
     # so the same probe runs a second time with the animations off, and the case prints disableAnimations either way.
+    # The emulator ships with the animations off, so a "normal" pass was measuring reduced motion without saying so
+    # (run 53291006919: disableAnimations=true in the pass that was meant to show the fireworks). Both passes now set
+    # the switch they mean and print it.
     if [ -n "$REDUCED" ]; then
       adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
       adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
       adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
-      echo "== $NAME: animator_duration_scale=$(adb shell settings get global animator_duration_scale 2>/dev/null | tr -d '\r')"
+    else
+      adb shell settings put global animator_duration_scale 1 >/dev/null 2>&1 || true
+      adb shell settings put global transition_animation_scale 1 >/dev/null 2>&1 || true
+      adb shell settings put global window_animation_scale 1 >/dev/null 2>&1 || true
     fi
+    echo "== $NAME: animator_duration_scale=$(adb shell settings get global animator_duration_scale 2>/dev/null | tr -d '\r') reduced=${REDUCED:-no}"
     # The owner's two reports are about a 360 dp phone at 150% text: 1080 px at 480 dpi is 360 dp wide, and the system
     # font scale is the setting a player actually changes. The step runs on that phone and puts the device back after.
     ORIG_SCALE="$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r')"
