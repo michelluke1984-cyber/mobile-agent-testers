@@ -982,14 +982,34 @@ void main() {
     final reduce = MediaQuery.of(tester.element(find.byType(Scaffold).first)).disableAnimations;
     final burst = find.byKey(const Key('victory-burst'), skipOffstage: false);
     final review = find.byKey(const Key('review-offline-game'), skipOffstage: false);
+    final resultText = find.textContaining('Qh4', skipOffstage: false);
+    int painted() => find
+        .descendant(
+            of: find.byKey(const Key('victory-burst'), skipOffstage: false),
+            matching: find.byType(CustomPaint, skipOffstage: false),
+            skipOffstage: false)
+        .evaluate()
+        .length;
     _say('FIREWORKS reduced disableAnimations=$reduce burst=${burst.evaluate().length} '
-        'review=${review.evaluate().length}');
+        'review=${review.evaluate().length} result=${resultText.evaluate().length} paints=${painted()}');
+    // The window that matters is the burst's own: the first 900 ms after the mate, sampled every 50 ms. The earlier
+    // pass sampled 100 ms steps starting long after the mate, so an all-dots line proved nothing either way
+    // (run 53306943877: "reduced timeline=" all dots, disableAnimations=false).
     final reducedTimeline = StringBuffer();
-    for (var i = 0; i < 120; i++) {
+    var sawPaint = 0;
+    for (var i = 0; i < 18; i++) {
       reducedTimeline.write(tester.binding.hasScheduledFrame ? 'T' : '.');
+      if (painted() > 0) sawPaint += 1;
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    _say('FIREWORKS reduced first900ms=$reducedTimeline frames_painting=$sawPaint/18 '
+        'result=${resultText.evaluate().length} review=${review.evaluate().length}');
+    final reducedTimeline2 = StringBuffer();
+    for (var i = 0; i < 60; i++) {
+      reducedTimeline2.write(tester.binding.hasScheduledFrame ? 'T' : '.');
       await tester.pump(const Duration(milliseconds: 100));
     }
-    _say('FIREWORKS reduced timeline=${reducedTimeline.toString()}');
+    _say('FIREWORKS reduced timeline=${reducedTimeline2.toString()}');
     for (var s = 0; s < 16; s++) {
       await tester.pump(const Duration(milliseconds: 250));
       await Future<void>.delayed(const Duration(milliseconds: 250));

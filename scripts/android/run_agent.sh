@@ -178,12 +178,18 @@ if [ -f .device-test ]; then
       adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
       adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
       adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+      # the accessibility switch newer builds honour as well; harmless where it does not exist
+      adb shell settings put global disable_animations 1 >/dev/null 2>&1 || true
     else
       adb shell settings put global animator_duration_scale 1 >/dev/null 2>&1 || true
       adb shell settings put global transition_animation_scale 1 >/dev/null 2>&1 || true
       adb shell settings put global window_animation_scale 1 >/dev/null 2>&1 || true
+      adb shell settings put global disable_animations 0 >/dev/null 2>&1 || true
     fi
-    echo "== $NAME: animator_duration_scale=$(adb shell settings get global animator_duration_scale 2>/dev/null | tr -d '\r') reduced=${REDUCED:-no}"
+    # Read every switch back off the phone, not off the intent: a pass is only a reduced-motion pass if the phone says
+    # it is one. Run 53306943877 set animator_duration_scale=0 and the app still reported disableAnimations=false, so
+    # the read-back and the app's own view of it are both printed.
+    echo "== $NAME: animator=$(adb shell settings get global animator_duration_scale 2>/dev/null | tr -d '\r') transition=$(adb shell settings get global transition_animation_scale 2>/dev/null | tr -d '\r') window=$(adb shell settings get global window_animation_scale 2>/dev/null | tr -d '\r') disable_animations=$(adb shell settings get global disable_animations 2>/dev/null | tr -d '\r') reduced=${REDUCED:-no}"
     # The owner's two reports are about a 360 dp phone at 150% text: 1080 px at 480 dpi is 360 dp wide, and the system
     # font scale is the setting a player actually changes. The step runs on that phone and puts the device back after.
     ORIG_SCALE="$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r')"
