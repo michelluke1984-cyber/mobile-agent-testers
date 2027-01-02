@@ -547,7 +547,14 @@ PYEOF
   device_test integration-test.apk app
   device_test integration-test-rows.apk rows
   device_test integration-test-screens.apk screens
-  live_test || echo "== live: the match case did not run"
+  # Opt-in only: `.live-match` in the repo root runs the live case. Every run since this step was added has sat in the
+  # job until its 120-minute cap (53215769096 was cancelled at exactly 01:33:44Z, 120 minutes after its job started),
+  # so the case does not run by default until that is understood.
+  if [ -f .live-match ]; then
+    live_test || echo "== live: the match case did not run"
+  else
+    echo "== live: skipped (no .live-match in the repo root)"
+  fi
   if [ -f .probe-academy ]; then
     echo "== academy probe (widget tree, from the probe case the build job adds)"
     probe_test integration-test-probe.apk probe || echo "== academy probe: no probe apk in the artifact"
